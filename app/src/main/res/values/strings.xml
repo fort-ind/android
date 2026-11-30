@@ -561,6 +561,10 @@
     <string name="composer_discard_edit_title">Discard your changes?</string>
     <string name="composer_discard_body">You can pick up right where you left off. :p</string>
     <string name="composer_posted">Posted!</string>
+    <string name="composer_send_failed">Couldn\'t send your post.</string>
+    <string name="composer_send_failed_draft">Couldn\'t send your post. It\'s saved as a draft.</string>
+    <string name="composer_send_failed_open">Open</string>
+    <string name="composer_still_sending">Your last post is still sending.</string>
     <string name="composer_failed_share_type">Only images and video can be shared here.</string>
     <string name="share_sign_in_title">Sign in to share!</string>
     <string name="share_sign_in_body">Open fort.android and sign in, then share again.</string>

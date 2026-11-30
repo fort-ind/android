@@ -5,6 +5,7 @@ import com.fortind.zenith.autocomplete.SuggestionsApi
 import com.fortind.zenith.composer.MAX_POLL_CHOICES
 import com.fortind.zenith.composer.MIN_POLL_CHOICES
 import com.fortind.zenith.composer.PollDraft
+import com.fortind.zenith.composer.SendingPosts
 import com.fortind.zenith.composer.SharedContent
 import com.fortind.zenith.composer.failedReplySlot
 import com.fortind.zenith.composer.isPostableMime
@@ -240,6 +241,22 @@ sealed interface ComposerEvent {
     data class Posted(val note: Note, val target: ComposerTarget, val replaced: ReplacedScheduled = ReplacedScheduled.None) : ComposerEvent
 
     data class Scheduled(val atMillis: Long, val target: ComposerTarget, val replaced: ReplacedScheduled = ReplacedScheduled.None) : ComposerEvent
+
+    data class SendFailed(val keptAsDraft: Boolean) : ComposerEvent
+
+    data object StillSending : ComposerEvent
+}
+
+private class Outgoing(
+    var state: ComposerUiState,
+    var draft: ComposerDraft,
+    val baseline: ComposerDraft,
+    val baselineFiles: List<String>,
+    val owner: String?,
+    val slot: String?,
+    val key: String,
+) {
+    var failure: ComposerFailure = ComposerFailure.Generic
 }
 
 fun codePointLength(text: CharSequence): Int = Character.codePointCount(text, 0, text.length)
@@ -265,6 +282,8 @@ class ComposerViewModel(
     private val resolveUsers: suspend (String?, List<String>) -> List<NoteUser> = { _, _ -> emptyList() },
     private val scheduleApi: ScheduleApi = NoSchedule,
     private val mediaCleaner: LocalMediaCleaner = NoMediaCleanup,
+    private val sending: SendingPosts = SendingPosts(),
+    private val unattended: (ComposerEvent) -> Unit = {},
 ) : ViewModel() {
 
     val text = TextFieldState()
@@ -318,6 +337,11 @@ class ComposerViewModel(
     private val uploads = HashMap<String, Job>()
     private var draftOwner: String? = null
     private var pendingScheduleAt: Long? = null
+    private var outgoing: Outgoing? = null
+    private var unsent: Outgoing? = null
+    private var cleared = false
+
+    private val posting: Boolean get() = _uiState.value?.posting == true
 
     private val myUserId: String?
         get() = (session.state.value as? SessionState.SignedIn)?.user?.id
@@ -428,8 +452,18 @@ class ComposerViewModel(
 
     private suspend fun addMentionedRecipients() {
         val state = _uiState.value ?: return
+        resolveMentions(state, text.text.toString(), removedRecipients, ::showRecipient)
+    }
+
+    private fun showRecipient(user: NoteUser) {
+        _uiState.update { current ->
+            if (current == null || current.recipients.any { it.id == user.id }) current else current.copy(recipients = current.recipients + user)
+        }
+    }
+
+    private suspend fun resolveMentions(state: ComposerUiState, body: String, removed: Set<String>, onFound: (NoteUser) -> Unit) {
         if (state.visibility != Visibility.Specified || state.target is ComposerTarget.Edit) return
-        val mentions = withContext(Dispatchers.Default) { mentionsIn(MfmParser.parse(text.text.toString())) }
+        val mentions = withContext(Dispatchers.Default) { mentionsIn(MfmParser.parse(body)) }
         if (mentions.isEmpty()) return
         val token = session.token()
         mentions.forEach { mention ->
@@ -441,11 +475,7 @@ class ComposerViewModel(
             } catch (_: IOException) {
                 null
             }
-            if (user != null && user.id != myUserId && user.id !in removedRecipients) {
-                _uiState.update { current ->
-                    if (current == null || current.recipients.any { it.id == user.id }) current else current.copy(recipients = current.recipients + user)
-                }
-            }
+            if (user != null && user.id != myUserId && user.id !in removed) onFound(user)
         }
     }
 
@@ -554,6 +584,7 @@ class ComposerViewModel(
 
     fun attachDriveSelection() {
         val current = _uiState.value ?: return
+        if (current.posting) return
         val picked = current.drive?.selected.orEmpty()
         val attached = current.attachments.mapNotNullTo(HashSet()) { it.remote?.id }
         val room = (MAX_ATTACHMENTS - current.attachments.size).coerceAtLeast(0)
@@ -586,10 +617,26 @@ class ComposerViewModel(
         replacesScheduledId: String? = null,
     ) {
         if (seed == null && _uiState.value?.target == target) return
+        if (posting) detach()
         openJob?.cancel()
         openJob = viewModelScope.launch {
             draftOwner = session.accountId()
             draftOwner?.let { drafts.adopt(it) }
+            if (target != ComposerTarget.Share) {
+                val key = sendingKey(target, replacesScheduledId)
+                if ((seed == null || replacesScheduledId != null) && key in sending) {
+                    report(ComposerEvent.StillSending)
+                    return@launch
+                }
+                val failed = unsent?.takeIf { it.key == key }
+                if (failed != null) {
+                    unsent = null
+                    if (seed == null && failed.slot == null) {
+                        restore(failed)
+                        return@launch
+                    }
+                }
+            }
             val stored =if (seed == null) target.draftKey?.let { drafts.load(storageKey(it)) } else null
             baseline = initialDraft(target, note).let { if (shared != null) it.copy(text = shared.text) else it }
             val failedReply = if (seed == null && target is ComposerTarget.Reply && note != null) takeFailedReply(target.noteId) else null
@@ -775,6 +822,7 @@ class ComposerViewModel(
 
     fun addMedia(items: List<LocalMedia>) {
         val state = _uiState.value ?: return
+        if (state.posting) return
         val room = MAX_ATTACHMENTS - state.attachments.size
         if (items.size > room) _uiState.update { it?.copy(failure = ComposerFailure.TooManyAttachments) }
         items.take(room.coerceAtLeast(0)).forEach { media ->
@@ -791,6 +839,7 @@ class ComposerViewModel(
     }
 
     fun removeAttachment(localId: String) {
+        if (posting) return
         val attachment = _uiState.value?.attachments?.firstOrNull { it.localId == localId } ?: return
         uploads.remove(localId)?.cancel()
         _uiState.update { state -> state?.copy(attachments = state.attachments.filterNot { it.localId == localId }) }
@@ -799,6 +848,7 @@ class ComposerViewModel(
     }
 
     fun replaceAttachment(localId: String, media: LocalMedia) {
+        if (posting) return
         val old = _uiState.value?.attachments?.firstOrNull { it.localId == localId }
         if (old == null) {
             addMedia(listOf(media))
@@ -820,6 +870,7 @@ class ComposerViewModel(
     }
 
     fun setAttachmentDetails(localId: String, altText: String, isSensitive: Boolean) {
+        if (posting) return
         val limit = _uiState.value?.maxAltLength ?: DEFAULT_MAX_ALT_TEXT_LENGTH
         updateAttachment(localId) { it.copy(altText = altText.take(limit), isSensitive = isSensitive) }
     }
@@ -834,6 +885,10 @@ class ComposerViewModel(
     fun close(keepDraft: Boolean) {
         openJob?.cancel()
         val state = _uiState.value ?: return
+        if (state.posting) {
+            detach()
+            return
+        }
         _uiState.value = null
         _suggestions.value = null
         cancelUploads()
@@ -849,6 +904,59 @@ class ComposerViewModel(
             }
         }
     }
+
+    private fun detach() {
+        val send = outgoing ?: return
+        val state = _uiState.value ?: return
+        send.state = state
+        send.draft = currentDraft(state)
+        outgoing = null
+        _uiState.value = null
+        _suggestions.value = null
+        send.slot?.let { slot -> (cleanupScope ?: viewModelScope).launch { drafts.save(slot, send.draft) } }
+    }
+
+    fun reopenUnsent() {
+        val send = unsent ?: return
+        if (_uiState.value != null) return
+        unsent = null
+        openJob?.cancel()
+        restore(send)
+    }
+
+    private fun restore(send: Outgoing) {
+        draftOwner = send.owner
+        baseline = send.baseline
+        baselineFiles = send.baselineFiles
+        cancelUploads()
+        mentionLookups.clear()
+        removedRecipients.clear()
+        recipientQuery.clearText()
+        _recipientResults.value = emptyList()
+        seedPollChoices(send.draft.poll?.choices.orEmpty())
+        text.setTextAndPlaceCursorAtEnd(send.draft.text)
+        text.undoState.clearHistory()
+        cw.setTextAndPlaceCursorAtEnd(send.draft.cw.orEmpty())
+        _uiState.value = send.state.copy(
+            posting = false,
+            failure = send.failure,
+            prompt = null,
+            confirmedPrompts = emptySet(),
+            drive = null,
+        )
+    }
+
+    override fun onCleared() {
+        detach()
+        cleared = true
+    }
+
+    private fun report(event: ComposerEvent) {
+        if (cleared) unattended(event) else _events.trySend(event)
+    }
+
+    private fun sendingKey(target: ComposerTarget, replacesScheduledId: String?): String =
+        if (replacesScheduledId != null) "scheduled:$replacesScheduledId" else target.draftKey?.let(::storageKey) ?: target.toString()
 
     fun submit() = submitNote(scheduleAt = null)
 
@@ -881,52 +989,113 @@ class ComposerViewModel(
             return
         }
         pendingScheduleAt = null
+        val note = buildNote(state) ?: return
+        val send = Outgoing(
+            state = state,
+            draft = currentDraft(state),
+            baseline = baseline,
+            baselineFiles = baselineFiles,
+            owner = draftOwner,
+            slot = state.draftKey?.let(::storageKey),
+            key = sendingKey(state.target, state.replacesScheduledId),
+        )
+        val body = send.draft.text
+        val removed = removedRecipients.toSet()
+        outgoing = send
+        sending.begin(send.key)
         _uiState.update { it?.copy(posting = true, failure = null) }
-        viewModelScope.launch {
-            val token = session.token()
-            if (token == null) {
-                fail(ComposerFailure.SignInRequired)
-                return@launch
-            }
-            if (scheduleAt != null && !session.hasScope(FortInstance.SCOPE_WRITE_NOTES_SCHEDULE)) {
-                fail(ComposerFailure.MissingPermission)
-                return@launch
-            }
+        (cleanupScope ?: viewModelScope).launch(Dispatchers.Main.immediate) {
             try {
-                addMentionedRecipients()
-                val note = _uiState.value?.let(::buildNote) ?: return@launch fail(ComposerFailure.Generic)
-                state.attachments.filter { it.needsSync }.forEach { attachment ->
-                    attachment.remote?.let { drive.update(token, it.id, attachment.altText, attachment.isSensitive) }
-                }
-                val result = when {
-                    scheduleAt != null -> {
-                        scheduleApi.create(token, note, scheduleAt)
-                        null
-                    }
-                    state.target is ComposerTarget.Edit -> api.edit(token, state.target.noteId, note)
-                    else -> api.create(token, note)
-                }
-                state.draftKey?.let { drafts.clear(storageKey(it)) }
-                val replaced = when {
-                    state.replacesScheduledId == null -> ReplacedScheduled.None
-                    removeScheduled(token, state.replacesScheduledId) -> ReplacedScheduled.Removed
-                    else -> ReplacedScheduled.StillScheduled
-                }
-                _events.trySend(
-                    if (scheduleAt != null) {
-                        ComposerEvent.Scheduled(scheduleAt, state.target, replaced)
-                    } else {
-                        ComposerEvent.Posted(requireNotNull(result), state.target, replaced)
-                    },
-                )
-                _uiState.value = null
-            } catch (_: TokenRejectedException) {
-                fail(ComposerFailure.SignInRequired)
-                session.signOut()
-            } catch (e: IOException) {
-                fail(e.toFailure())
+                deliver(send, state, note, body, removed, scheduleAt)
+            } finally {
+                sending.end(send.key)
             }
         }
+    }
+
+    private suspend fun deliver(
+        send: Outgoing,
+        submitted: ComposerUiState,
+        note: NewNote,
+        body: String,
+        removed: Set<String>,
+        scheduleAt: Long?,
+    ) {
+        val token = session.token() ?: return deliveryFailed(send, ComposerFailure.SignInRequired)
+        if (scheduleAt != null && !session.hasScope(FortInstance.SCOPE_WRITE_NOTES_SCHEDULE)) {
+            return deliveryFailed(send, ComposerFailure.MissingPermission)
+        }
+        try {
+            val mentioned = mutableListOf<NoteUser>()
+            resolveMentions(submitted, body, removed) { user ->
+                mentioned += user
+                if (outgoing === send) showRecipient(user)
+            }
+            val complete = note.copy(visibleUserIds = (note.visibleUserIds + mentioned.map { it.id }).distinct())
+            submitted.attachments.filter { it.needsSync }.forEach { attachment ->
+                attachment.remote?.let { drive.update(token, it.id, attachment.altText, attachment.isSensitive) }
+            }
+            val result = when {
+                scheduleAt != null -> {
+                    scheduleApi.create(token, complete, scheduleAt)
+                    null
+                }
+                submitted.target is ComposerTarget.Edit -> api.edit(token, submitted.target.noteId, complete)
+                else -> api.create(token, complete)
+            }
+            if (send.slot != null && !slotTakenOver(send)) drafts.clear(send.slot)
+            val replaced = when {
+                submitted.replacesScheduledId == null -> ReplacedScheduled.None
+                removeScheduled(token, submitted.replacesScheduledId) -> ReplacedScheduled.Removed
+                else -> ReplacedScheduled.StillScheduled
+            }
+            report(
+                if (scheduleAt != null) {
+                    ComposerEvent.Scheduled(scheduleAt, submitted.target, replaced)
+                } else {
+                    ComposerEvent.Posted(requireNotNull(result), submitted.target, replaced)
+                },
+            )
+            if (outgoing === send) {
+                outgoing = null
+                _uiState.value = null
+            }
+        } catch (_: TokenRejectedException) {
+            deliveryFailed(send, ComposerFailure.SignInRequired)
+            session.signOut()
+        } catch (e: IOException) {
+            deliveryFailed(send, e.toFailure())
+        }
+    }
+
+    private fun slotTakenOver(send: Outgoing): Boolean {
+        if (outgoing === send) return false
+        val open = _uiState.value ?: return false
+        return sendingKey(open.target, open.replacesScheduledId) == send.key
+    }
+
+    private suspend fun deliveryFailed(send: Outgoing, failure: ComposerFailure) {
+        if (outgoing === send) {
+            outgoing = null
+            fail(failure)
+            return
+        }
+        send.failure = failure
+        if (cleared) {
+            unattended(ComposerEvent.SendFailed(keptAsDraft = keepWithoutComposer(send)))
+        } else {
+            unsent = send
+            _events.trySend(ComposerEvent.SendFailed(keptAsDraft = send.slot != null))
+        }
+    }
+
+    private suspend fun keepWithoutComposer(send: Outgoing): Boolean {
+        if (send.slot != null) return true
+        if (send.state.target != ComposerTarget.Share) return false
+        val slot = draftStorageKey(myUserId ?: send.owner, ComposerTarget.NewPost.draftKey)
+        if (drafts.load(slot) != null) return false
+        drafts.save(slot, send.draft)
+        return true
     }
 
     private fun scheduleFailure(state: ComposerUiState, atMillis: Long): ComposerFailure? {
@@ -1252,6 +1421,8 @@ class ComposerViewModel(
                     cleanupScope = app.container.scope,
                     scheduleApi = app.container.scheduleApi,
                     mediaCleaner = app.container.mediaCleaner,
+                    sending = app.container.sendingPosts,
+                    unattended = { event -> announceUnattendedSend(app, event) },
                     resolveUsers = { token, ids ->
                         coroutineScope {
                             ids.map { id ->

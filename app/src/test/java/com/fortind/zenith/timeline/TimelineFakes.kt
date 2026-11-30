@@ -4,6 +4,7 @@ import com.fortind.zenith.auth.CurrentUser
 import com.fortind.zenith.mfm.MfmParser
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,9 +105,18 @@ class FakeNotesApi : NotesApi {
     var bookmarkEntries: List<Bookmark> = emptyList()
     val bookmarkPageCalls = CopyOnWriteArrayList<String?>()
     var bookmarkPageFailure: IOException? = null
+    var sendGate: CompletableDeferred<Unit>? = null
+    @Volatile var sendEntered = false
+    var olderPageGate: CompletableDeferred<Unit>? = null
+
+    private suspend fun holdSend() {
+        sendEntered = true
+        sendGate?.await()
+    }
 
     override suspend fun timeline(token: String?, kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int): List<Note> {
         calls += TimelineCall(token, kind, untilId, sinceId, limit)
+        if (untilId != null) olderPageGate?.await()
         failures[kind]?.let { throw it }
         val all = timelines[kind].orEmpty()
         val older = if (untilId == null) all else all.dropWhile { it.id != untilId }.drop(1)
@@ -161,12 +171,14 @@ class FakeNotesApi : NotesApi {
     }
 
     override suspend fun create(token: String, note: NewNote): Note {
+        holdSend()
         createCalls += note
         createFailure?.let { throw it }
         return created ?: testNote(id = "c${createCalls.size}", text = note.text, reply = note.replyId?.let { notes[it] })
     }
 
     override suspend fun edit(token: String, noteId: String, note: NewNote): Note {
+        holdSend()
         editCalls += noteId to note
         editFailure?.let { throw it }
         return notes[noteId]?.copy(text = note.text) ?: testNote(id = noteId, text = note.text)

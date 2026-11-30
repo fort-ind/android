@@ -45,6 +45,7 @@ import com.fortind.zenith.timeline.hasVoted
 import com.fortind.zenith.timeline.testNote
 import com.fortind.zenith.timeline.testUser
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -193,6 +194,139 @@ class FeedViewModelTest {
         val events = mutableListOf<FeedEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect { events += it } }
         return events
+    }
+
+    private fun newestFirst(count: Int) = (count downTo 1).map { testNote("n$it") }
+
+    private fun FeedViewModel.homeIds() = uiState.value.timeline(TimelineKind.Home).items.map { it.id }
+
+    @Test
+    fun yourOwnPostDoesNotHideWhatArrivedWhileHomeWasNotStreaming() = runTest {
+        val f = fixture()
+        f.api.timelines[TimelineKind.Home] = page(3, 2, 1)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.api.timelines[TimelineKind.Home] = page(6, 5, 4, 3, 2, 1)
+
+        f.viewModel.noteCreated(testNote("n6"))
+        assertEquals(listOf("n6", "n3", "n2", "n1"), f.viewModel.homeIds())
+        f.startStreaming()
+        f.stream.events.emit(TimelineStreamEvent.Connected)
+
+        val caughtUp = f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.size == 6 }
+        assertEquals("n3", f.api.calls.last().sinceId)
+        assertEquals(listOf("n6", "n5", "n4", "n3", "n2", "n1"), caughtUp.items.map { it.id })
+        assertTrue(caughtUp.unconfirmed.isEmpty())
+    }
+
+    @Test
+    fun aStreamedCopyOfYourPostMakesItASafePlaceToCatchUpFrom() = runTest {
+        val f = fixture()
+        f.api.timelines[TimelineKind.Home] = page(2, 1)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.startStreaming()
+        f.viewModel.noteCreated(testNote("n3"))
+
+        f.stream.events.emit(TimelineStreamEvent.Posted(testNote("n3")))
+        f.viewModel.awaitTimeline(TimelineKind.Home) { it.unconfirmed.isEmpty() }
+        f.api.timelines[TimelineKind.Home] = page(4, 3, 2, 1)
+        f.stream.events.emit(TimelineStreamEvent.Connected)
+
+        f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.size == 4 }
+        assertEquals("n3", f.api.calls.last().sinceId)
+    }
+
+    @Test
+    fun postingFarDownTheTimelineReloadsInsteadOfLeavingAHole() = runTest {
+        val f = fixture()
+        val older = newestFirst(400)
+        f.api.timelines[TimelineKind.Home] = older
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        repeat(6) {
+            f.viewModel.loadMore(TimelineKind.Home)
+            f.viewModel.awaitTimeline(TimelineKind.Home) { !it.loadingMore }
+        }
+        assertTrue(f.viewModel.uiState.value.timeline(TimelineKind.Home).headTrimmed)
+
+        f.api.timelines[TimelineKind.Home] = listOf(testNote("n1000")) + older
+        f.viewModel.noteCreated(testNote("n1000"))
+
+        val reloaded = f.viewModel.awaitTimeline(TimelineKind.Home) { !it.refreshing && !it.headTrimmed }
+        assertEquals(listOf("n1000", "n400", "n399"), reloaded.items.take(3).map { it.id })
+    }
+
+    @Test
+    fun aRefreshThatFailsDuringALoadMoreDoesNotStopPaging() = runTest {
+        val f = fixture()
+        f.api.timelines[TimelineKind.Following] = newestFirst(100)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.viewModel.select(TimelineKind.Following)
+        f.viewModel.awaitTimeline(TimelineKind.Following)
+        f.api.olderPageGate = CompletableDeferred()
+        f.viewModel.loadMore(TimelineKind.Following)
+
+        f.api.failures[TimelineKind.Following] = IOException("offline")
+        f.viewModel.refresh()
+        f.viewModel.awaitTimeline(TimelineKind.Following) { !it.refreshing }
+        f.api.failures.clear()
+        f.api.olderPageGate = null
+        f.viewModel.loadMore(TimelineKind.Following)
+
+        val paged = f.viewModel.awaitTimeline(TimelineKind.Following) { it.items.size == 60 }
+        assertFalse(paged.loadingMore)
+    }
+
+    @Test
+    fun reopeningAThreadKeepsTheRepliesAndBranchesYouOpened() = runTest {
+        val f = fixture()
+        f.api.notes["n1"] = testNote("n1")
+        f.api.notes["n2000"] = testNote("n2000")
+        f.api.replies = (100..169).map { testNote("n$it", repliesCount = 1) }
+        f.api.branchReplies["n100"] = listOf(testNote("n500"))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.viewModel.openThread("n1")
+        f.viewModel.uiState.first { it.thread?.loading == false }
+        f.viewModel.loadMoreReplies()
+        f.viewModel.uiState.first { it.thread?.replies?.size == 60 }
+        f.viewModel.toggleBranch("n100")
+        f.viewModel.uiState.first { it.thread?.branches?.get("n100")?.children?.size == 1 }
+
+        f.viewModel.openThread("n2000")
+        f.viewModel.uiState.first { it.thread?.noteId == "n2000" && !it.thread.loading }
+        f.viewModel.openThread("n1")
+
+        val thread = f.viewModel.uiState.first { it.thread?.noteId == "n1" && !it.thread.loading }.thread!!
+        assertEquals((100..159).map { "n$it" }, thread.replies.map { it.id })
+        assertEquals("n159", thread.repliesCursor)
+        assertTrue(thread.branches.getValue("n100").expanded)
+    }
+
+    @Test
+    fun reopeningAFullyReadThreadStillFindsNewReplies() = runTest {
+        val f = fixture()
+        f.api.notes["n1"] = testNote("n1")
+        f.api.notes["n2000"] = testNote("n2000")
+        f.api.replies = (100..139).map { testNote("n$it", repliesCount = 1) }
+        f.api.branchReplies["n100"] = listOf(testNote("n500"))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.viewModel.openThread("n1")
+        f.viewModel.uiState.first { it.thread?.loading == false }
+        f.viewModel.loadMoreReplies()
+        f.viewModel.uiState.first { it.thread?.repliesEnd == true }
+        f.viewModel.toggleBranch("n100")
+        f.viewModel.uiState.first { it.thread?.branches?.get("n100")?.children?.size == 1 }
+        f.viewModel.openThread("n2000")
+        f.viewModel.uiState.first { it.thread?.noteId == "n2000" && !it.thread.loading }
+        f.api.replies = (100..141).map { testNote("n$it", repliesCount = 1) }
+        f.api.branchReplies["n100"] = listOf(testNote("n500"), testNote("n501"))
+
+        f.viewModel.openThread("n1")
+        f.viewModel.uiState.first { it.thread?.noteId == "n1" && !it.thread.loading }
+        f.viewModel.loadMoreReplies()
+
+        val thread = f.viewModel.uiState.first {
+            it.thread?.replies?.size == 42 && it.thread.branches["n100"]?.children?.size == 2
+        }.thread!!
+        assertTrue(thread.repliesEnd)
     }
 
     @Test

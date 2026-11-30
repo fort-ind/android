@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.fortind.zenith.R
 import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.timeline.TimelineKind
+import com.fortind.zenith.ui.collectNearListEnd
 import com.fortind.zenith.ui.scrollbar
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -98,14 +99,14 @@ fun TimelineList(
         snapshotFlow { atTop }.collect { current.onAtTop(it) }
     }
     LaunchedEffect(listState) {
-        snapshotFlow {
-            val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            info.totalItemsCount > 0 && last >= info.totalItemsCount - LOAD_MORE_THRESHOLD
-        }
-            .distinctUntilChanged()
-            .filter { it }
-            .collect { current.onLoadMore() }
+        collectNearListEnd(
+            threshold = LOAD_MORE_THRESHOLD,
+            position = {
+                val info = listState.layoutInfo
+                (info.visibleItemsInfo.lastOrNull()?.index ?: 0) to info.totalItemsCount
+            },
+            onNearEnd = { current.onLoadMore() },
+        )
     }
     val newerRowIndex by rememberUpdatedState(listOf(fullHeader, stickyHeader, header, banner).count { it != null } + pinned.size)
     LaunchedEffect(listState) {

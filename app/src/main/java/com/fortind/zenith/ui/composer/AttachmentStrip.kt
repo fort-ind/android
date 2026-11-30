@@ -86,6 +86,7 @@ fun AttachmentStrip(
     onRemove: (String) -> Unit,
     onRetry: (id: String, compress: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    locked: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.scrollbar(listState)) {
@@ -100,6 +101,7 @@ fun AttachmentStrip(
                 onMarkUp = { onMarkUp(attachments[index].localId) },
                 onRemove = { onRemove(attachments[index].localId) },
                 onRetry = { compress -> onRetry(attachments[index].localId, compress) },
+                locked = locked,
             )
         }
     }
@@ -116,6 +118,7 @@ private fun AttachmentTile(
     onMarkUp: () -> Unit,
     onRemove: () -> Unit,
     onRetry: (compress: Boolean) -> Unit,
+    locked: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -164,7 +167,7 @@ private fun AttachmentTile(
             AttachmentPhase.Failed -> FailureCover(attachment, state, onRetry)
             AttachmentPhase.Ready -> ReadyBadges(attachment, onEditDetails)
         }
-        if (attachment.canMarkUp) {
+        if (attachment.canMarkUp && !locked) {
             TileBadgeButton(
                 label = stringResource(R.string.attachment_mark_up),
                 icon = Icons.Default.Draw,
@@ -173,13 +176,15 @@ private fun AttachmentTile(
                 modifier = Modifier.align(Alignment.TopStart),
             )
         }
-        TileBadgeButton(
-            label = stringResource(R.string.attachment_remove),
-            icon = Icons.Default.Close,
-            onClick = onRemove,
-            corner = Alignment.TopEnd,
-            modifier = Modifier.align(Alignment.TopEnd),
-        )
+        if (!locked) {
+            TileBadgeButton(
+                label = stringResource(R.string.attachment_remove),
+                icon = Icons.Default.Close,
+                onClick = onRemove,
+                corner = Alignment.TopEnd,
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+        }
     }
 }
 

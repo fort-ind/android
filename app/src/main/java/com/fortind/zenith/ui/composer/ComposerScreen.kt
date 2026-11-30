@@ -238,6 +238,7 @@ private fun ComposerDialog(
             state.drive != null -> viewModel.closeDrive()
             overlay == OVERLAY_CAMERA && cameraSettings -> cameraSettings = false
             overlay.isNotEmpty() -> overlay = ""
+            state.posting -> viewModel.close(keepDraft = true)
             viewModel.hasUnsavedChanges() -> confirmClose = true
             else -> viewModel.close(keepDraft = false)
         }
@@ -676,6 +677,7 @@ private fun ComposerContent(
                         onMarkUp = onMarkUpAttachment,
                         onRemove = viewModel::removeAttachment,
                         onRetry = viewModel::retryAttachment,
+                        locked = state.posting,
                     )
                 }
             }
@@ -876,7 +878,7 @@ private fun ComposerToolbar(
             label = stringResource(R.string.composer_attach),
             icon = Icons.Default.AddPhotoAlternate,
             onClick = onOpenAttach,
-            enabled = state.canAttachMore,
+            enabled = state.canAttachMore && !state.posting,
         )
         ToggleTooltipButton(
             label = stringResource(if (state.pollEnabled) R.string.poll_remove else R.string.poll_add),

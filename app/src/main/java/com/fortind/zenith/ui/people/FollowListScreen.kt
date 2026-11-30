@@ -38,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -62,6 +61,7 @@ import com.fortind.zenith.people.followState
 import com.fortind.zenith.ui.Avatar
 import com.fortind.zenith.ui.PrimaryButton
 import com.fortind.zenith.ui.StatusMessage
+import com.fortind.zenith.ui.collectNearListEnd
 import com.fortind.zenith.ui.contextMenuTrigger
 import com.fortind.zenith.ui.feed.FeedLoading
 import com.fortind.zenith.ui.feed.NoteEnvironment
@@ -71,8 +71,6 @@ import com.fortind.zenith.ui.scrollbar
 import com.fortind.zenith.ui.settings.ReauthorizePrompt
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialUi
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 
 private const val LOAD_MORE_THRESHOLD = 6
 private val RowMinWidth = 340.dp
@@ -105,14 +103,14 @@ fun FollowListScreen(
     LaunchedEffect(ui.people, userId) { ui.people.open(userId) }
     val currentKey by rememberUpdatedState(key)
     LaunchedEffect(gridState) {
-        snapshotFlow {
-            val info = gridState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            info.totalItemsCount > 0 && last >= info.totalItemsCount - LOAD_MORE_THRESHOLD
-        }
-            .distinctUntilChanged()
-            .filter { it }
-            .collect { ui.people.loadMore(currentKey) }
+        collectNearListEnd(
+            threshold = LOAD_MORE_THRESHOLD,
+            position = {
+                val info = gridState.layoutInfo
+                (info.visibleItemsInfo.lastOrNull()?.index ?: 0) to info.totalItemsCount
+            },
+            onNearEnd = { ui.people.loadMore(currentKey) },
+        )
     }
     val currentKinds by rememberUpdatedState(kinds)
     val currentKind by rememberUpdatedState(kind)

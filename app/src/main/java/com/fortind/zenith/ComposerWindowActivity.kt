@@ -47,6 +47,7 @@ import com.fortind.zenith.ui.composer.ComposerHost
 import com.fortind.zenith.ui.composer.ComposerTarget
 import com.fortind.zenith.ui.composer.ComposerViewModel
 import com.fortind.zenith.ui.composer.ReplacedScheduled
+import com.fortind.zenith.ui.composer.announceUnattendedSend
 import com.fortind.zenith.ui.theme.SettingsTheme
 import com.fortind.zenith.ui.theme.applySystemBarStyle
 import com.fortind.zenith.window.AppWindows
@@ -157,6 +158,11 @@ class ComposerWindowActivity : ComponentActivity() {
                             replacedStillScheduled = event.replaced == ReplacedScheduled.StillScheduled,
                         ),
                     )
+                    is ComposerEvent.SendFailed -> announceUnattendedSend(application as ZenithApplication, event)
+                    ComposerEvent.StillSending -> {
+                        announceUnattendedSend(application as ZenithApplication, event)
+                        finish()
+                    }
                 }
             }
         }

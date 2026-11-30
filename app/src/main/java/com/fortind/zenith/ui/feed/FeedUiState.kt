@@ -7,6 +7,9 @@ import com.fortind.zenith.timeline.NoteListKey
 import com.fortind.zenith.timeline.TimelineKind
 import com.fortind.zenith.timeline.findNote
 import com.fortind.zenith.timeline.mergeChronological
+import com.fortind.zenith.timeline.mergeNewer
+import com.fortind.zenith.timeline.NewestFirst
+import com.fortind.zenith.timeline.OldestFirst
 
 enum class TimelineStatus { Idle, Loading, Ready, Failed, Unavailable, SignInRequired }
 
@@ -27,8 +30,16 @@ data class TimelineState(
     val newerCursor: String? = null,
     val loadingNewer: Boolean = false,
     val loadNewerFailed: Boolean = false,
+    val unconfirmed: Set<String> = emptySet(),
 ) {
     val hasPending: Boolean get() = pending.isNotEmpty() || gap
+
+    fun mergedAtHead(incoming: List<Note>): TimelineState {
+        if (incoming.isEmpty()) return this
+        val merged = mergeNewer(items, incoming)
+        if (unconfirmed.isEmpty()) return copy(items = merged)
+        return copy(items = merged.sortedWith(NewestFirst), unconfirmed = unconfirmed - incoming.mapTo(HashSet()) { it.id })
+    }
 }
 
 data class ThreadPerson(val pagingId: String, val user: NoteUser, val reaction: String? = null)
@@ -68,6 +79,19 @@ data class ThreadState(
     val reactions: Map<String?, ThreadPeople> = emptyMap(),
 ) {
     val notes: List<Note> get() = ancestors + listOfNotNull(note) + replies + branches.values.flatMap { it.children }
+
+    fun keepingOpened(previous: ThreadState?): ThreadState {
+        if (previous == null) return this
+        val last = replies.lastOrNull()
+        val later = if (repliesEnd || last == null) emptyList() else previous.replies.filter { OldestFirst.compare(it, last) > 0 }
+        if (later.isEmpty()) return copy(branches = previous.branches)
+        return copy(
+            replies = mergeChronological(replies, later),
+            repliesEnd = false,
+            repliesCursor = previous.repliesCursor ?: repliesCursor,
+            branches = previous.branches,
+        )
+    }
 
     fun withReply(reply: Note, parentId: String): ThreadState = when {
         parentId == noteId -> copy(replies = mergeChronological(replies, listOf(reply)))

@@ -69,6 +69,7 @@ import com.fortind.zenith.timeline.acceptsOnlyLike
 import com.fortind.zenith.ui.composer.ComposerEvent
 import com.fortind.zenith.ui.composer.ComposerHost
 import com.fortind.zenith.ui.composer.ComposerTarget
+import com.fortind.zenith.ui.composer.messageRes
 import com.fortind.zenith.ui.composer.ComposerViewModel
 import com.fortind.zenith.ui.composer.ReplacedScheduled
 import com.fortind.zenith.ui.scheduled.ScheduledViewModel
@@ -952,6 +953,15 @@ private fun ComposerEventsEffect(
                         )
                     }
                 }
+                is ComposerEvent.SendFailed -> launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = resources.getString(event.messageRes()),
+                        actionLabel = resources.getString(R.string.composer_send_failed_open),
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) composerViewModel.reopenUnsent()
+                }
+                ComposerEvent.StillSending -> launch { snackbarHostState.showSnackbar(resources.getString(R.string.composer_still_sending)) }
             }
         }
     }

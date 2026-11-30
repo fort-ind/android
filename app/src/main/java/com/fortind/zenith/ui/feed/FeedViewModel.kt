@@ -29,6 +29,7 @@ import com.fortind.zenith.net.HttpStatusException
 import com.fortind.zenith.net.MissingPermissionException
 import com.fortind.zenith.net.isRateLimited
 import com.fortind.zenith.timeline.Note
+import com.fortind.zenith.timeline.OldestFirst
 import com.fortind.zenith.timeline.NoteCollection
 import com.fortind.zenith.timeline.NoteListKey
 import com.fortind.zenith.timeline.NoteSource
@@ -281,7 +282,7 @@ class FeedViewModel(
         val chosen = collection.value
         viewModelScope.launch {
             try {
-                var since = timeline.newerCursor ?: head.id
+                var since = timeline.newerCursor ?: timeline.items.firstOrNull { it.id !in timeline.unconfirmed }?.id ?: head.id
                 var kept = emptyList<Note>()
                 var softMuted = emptyMap<String, List<String>>()
                 var reachedHead = false
@@ -302,10 +303,10 @@ class FeedViewModel(
                 if (authGeneration != generation || collection.value != chosen) return@launch
                 updateTimeline(kind) { current ->
                     if (!current.headTrimmed || current.items.firstOrNull()?.id != head.id) return@updateTimeline current.copy(loadingNewer = false)
-                    val merged = mergeNewer(current.items, kept)
-                    val windowed = trimOldest(merged, MAX_LOADED)
-                    val cut = windowed.size < merged.size
-                    current.copy(
+                    val merged = current.mergedAtHead(kept)
+                    val windowed = trimOldest(merged.items, MAX_LOADED)
+                    val cut = windowed.size < merged.items.size
+                    merged.copy(
                         items = windowed,
                         headTrimmed = !reachedHead,
                         newerCursor = if (reachedHead) null else since,
@@ -329,7 +330,7 @@ class FeedViewModel(
             return
         }
         if (timeline.pending.isEmpty()) return
-        updateTimeline(kind) { it.copy(items = mergeNewer(it.items, it.pending), pending = emptyList()) }
+        updateTimeline(kind) { it.mergedAtHead(it.pending).copy(pending = emptyList()) }
         _events.trySend(FeedEvent.ScrollToTop(kind))
     }
 
@@ -339,7 +340,7 @@ class FeedViewModel(
         if (isAtTop && !was) {
             val timeline = _uiState.value.timeline(kind)
             if (timeline.pending.isNotEmpty() && !timeline.gap && !timeline.headTrimmed) {
-                updateTimeline(kind) { it.copy(items = mergeNewer(it.items, it.pending), pending = emptyList()) }
+                updateTimeline(kind) { it.mergedAtHead(it.pending).copy(pending = emptyList()) }
             }
         }
     }
@@ -378,8 +379,13 @@ class FeedViewModel(
                         repliesEnd = replies.size < PAGE_SIZE,
                         repliesCursor = replies.lastOrNull()?.id,
                     )
-                    threadCache[noteId] = loaded
-                    _uiState.update { state -> if (state.thread?.noteId == noteId) state.copy(thread = loaded) else state }
+                    val shown = _uiState.value.thread?.takeIf { it.noteId == noteId }
+                    val merged = loaded.keepingOpened(shown)
+                    threadCache[noteId] = merged
+                    _uiState.update { state -> if (state.thread?.noteId == noteId) state.copy(thread = merged) else state }
+                    merged.branches.forEach { (parentId, branch) ->
+                        if (branch.expanded && branch.end) branch.cursor?.let { loadBranch(noteId, parentId, sinceId = it) }
+                    }
                 }
             } catch (e: IOException) {
                 _uiState.update { state ->
@@ -450,7 +456,7 @@ class FeedViewModel(
 
     private fun loadBranch(threadId: String, parentId: String, sinceId: String?) {
         val first = sinceId == null
-        updateBranch(threadId, parentId, persist = false) {
+        updateBranch(threadId, parentId) {
             it.copy(expanded = true, loading = first, loadingMore = !first, failed = false, moreFailed = false)
         }
         launchThreadPage { generation ->
@@ -477,7 +483,7 @@ class FeedViewModel(
         }
     }
 
-    private fun updateBranch(threadId: String, parentId: String, persist: Boolean = true, transform: (ReplyBranch) -> ReplyBranch) {
+    private fun updateBranch(threadId: String, parentId: String, transform: (ReplyBranch) -> ReplyBranch) {
         val apply = { thread: ThreadState ->
             thread.copy(branches = thread.branches + (parentId to transform(thread.branches[parentId] ?: ReplyBranch())))
         }
@@ -485,7 +491,7 @@ class FeedViewModel(
             val thread = state.thread
             if (thread?.noteId == threadId) state.copy(thread = apply(thread)) else state
         }
-        if (persist) threadCache[threadId]?.let { threadCache[threadId] = apply(it) }
+        threadCache[threadId]?.let { threadCache[threadId] = apply(it) }
     }
 
     private fun ThreadState.settled(): ThreadState = copy(
@@ -1067,12 +1073,24 @@ class FeedViewModel(
             return
         }
         note.renote?.let { quoted -> mutateEverywhere(quoted.id) { it.copy(renoteCount = it.renoteCount + 1) } }
-        if (_uiState.value.signedIn) {
-            updateTimeline(TimelineKind.Home) { timeline ->
-                if (timeline.status == TimelineStatus.Ready) timeline.copy(items = mergeNewer(timeline.items, listOf(note))) else timeline
-            }
-            if (selected.value == TimelineKind.Home) _events.trySend(FeedEvent.ScrollToTop(TimelineKind.Home))
+        if (_uiState.value.signedIn) showInHome(note)
+    }
+
+    private fun showInHome(note: Note) {
+        val shown = selected.value == TimelineKind.Home
+        if (_uiState.value.timeline(TimelineKind.Home).headTrimmed) {
+            if (shown) reload(TimelineKind.Home)
+            return
         }
+        updateTimeline(TimelineKind.Home) { timeline ->
+            val known = timeline.items.any { it.id == note.id } || timeline.pending.any { it.id == note.id }
+            if (timeline.status == TimelineStatus.Ready && !known) {
+                timeline.copy(items = mergeNewer(timeline.items, listOf(note)), unconfirmed = timeline.unconfirmed + note.id)
+            } else {
+                timeline
+            }
+        }
+        if (shown) _events.trySend(FeedEvent.ScrollToTop(TimelineKind.Home))
     }
 
     fun noteEdited(note: Note) {
@@ -1245,9 +1263,9 @@ class FeedViewModel(
             val timeline = current.copy(softMuted = current.softMuted + muted.softMuted)
             when {
                 timeline.status != TimelineStatus.Ready -> current
-                timeline.items.any { it.id == note.id } -> current
+                timeline.items.any { it.id == note.id } -> timeline.copy(unconfirmed = timeline.unconfirmed - note.id)
                 timeline.headTrimmed -> current
-                atTop[kind] == true && !timeline.gap -> timeline.copy(items = mergeNewer(timeline.items, listOf(note)))
+                atTop[kind] == true && !timeline.gap -> timeline.mergedAtHead(listOf(note))
                 timeline.pending.size >= MAX_PENDING -> timeline.copy(gap = true)
                 else -> timeline.copy(pending = mergeNewer(timeline.pending, listOf(note)))
             }
@@ -1349,7 +1367,7 @@ class FeedViewModel(
         if (timeline.status == TimelineStatus.SignInRequired) return
         if (kind == TimelineKind.Lists && collection.value == null) return
         loadJobs[kind]?.cancel()
-        updateTimeline(kind) { it.copy(status = TimelineStatus.Loading, loadMoreFailed = false) }
+        updateTimeline(kind) { it.copy(status = TimelineStatus.Loading, loadingMore = false, loadMoreFailed = false) }
         val generation = authGeneration
         loadJobs[kind] = viewModelScope.launch {
             try {
@@ -1372,7 +1390,7 @@ class FeedViewModel(
 
     private fun reload(kind: TimelineKind) {
         loadJobs[kind]?.cancel()
-        updateTimeline(kind) { it.copy(refreshing = true) }
+        updateTimeline(kind) { it.copy(refreshing = true, loadingMore = false) }
         val generation = authGeneration
         loadJobs[kind] = viewModelScope.launch {
             try {
@@ -1393,7 +1411,9 @@ class FeedViewModel(
             if (toTop) reload(kind)
             return
         }
-        val newest = (timeline.pending + timeline.items).maxWithOrNull(compareBy<Note> { it.createdAtMillis }.thenBy { it.id })
+        val newest = (timeline.pending + timeline.items)
+            .filterNot { it.id in timeline.unconfirmed }
+            .maxWithOrNull(OldestFirst)
             ?: return reload(kind)
         if (toTop) updateTimeline(kind) { it.copy(refreshing = true) }
         val generation = authGeneration
@@ -1412,8 +1432,7 @@ class FeedViewModel(
                 updateTimeline(kind) { current ->
                     val softMuted = current.softMuted + muted.softMuted
                     if (toTop || (atTop[kind] == true && !current.gap)) {
-                        current.copy(
-                            items = mergeNewer(current.items, mergeNewer(current.pending, muted.kept)),
+                        current.mergedAtHead(mergeNewer(current.pending, muted.kept)).copy(
                             pending = emptyList(),
                             refreshing = false,
                             gap = current.gap || overflow,
@@ -1421,7 +1440,7 @@ class FeedViewModel(
                         )
                     } else {
                         current.copy(
-                            pending = mergeNewer(current.pending, muted.kept),
+                            pending = mergeNewer(current.pending, muted.kept.filterNot { note -> current.items.any { it.id == note.id } }),
                             gap = current.gap || overflow,
                             refreshing = false,
                             softMuted = softMuted,

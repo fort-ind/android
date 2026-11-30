@@ -8,7 +8,13 @@ import com.fortind.zenith.composer.replyText
 import com.fortind.zenith.drive.DriveFolder
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import com.fortind.zenith.account.AccountSettings
 import com.fortind.zenith.account.CW_PRIORITY_DEFAULT
 import com.fortind.zenith.account.CW_PRIORITY_PARENT
@@ -244,7 +250,9 @@ class ComposerViewModelTest {
             FakeUserApi(),
             InMemoryScopeStampStore(ScopeStamp(granted = if (scopesGranted) FortInstance.SCOPES.toSet() else null)),
         ),
+        cleanupScope: CoroutineScope? = null,
     ) {
+        val unattended = CopyOnWriteArrayList<ComposerEvent>()
         val schedule = FakeScheduleApi()
         val handles = HashMap<String, NoteUser>()
         val users = HashMap<String, NoteUser>()
@@ -269,7 +277,162 @@ class ComposerViewModelTest {
             resolveUsers = { _, ids -> ids.mapNotNull { users[it] } },
             scheduleApi = schedule,
             mediaCleaner = cleaner,
+            cleanupScope = cleanupScope,
+            unattended = { unattended += it },
         )
+    }
+
+    private suspend fun Fixture.startSendingAPhotoPost(target: ComposerTarget = ComposerTarget.NewPost): CompletableDeferred<Unit> {
+        viewModel.open(target, null)
+        viewModel.addMedia(listOf(photo()))
+        viewModel.awaitUploads()
+        viewModel.type("hello")
+        val gate = CompletableDeferred<Unit>()
+        api.sendGate = gate
+        viewModel.submit()
+        while (!api.sendEntered) yield()
+        return gate
+    }
+
+    @Test
+    fun closingWhileAPostIsSendingKeepsItsFilesAndStillPostsIt() = runTest {
+        val f = fixture()
+        val event = async { f.viewModel.events.first() }
+        val gate = f.startSendingAPhotoPost()
+
+        f.viewModel.close(keepDraft = false)
+
+        assertNull(f.viewModel.uiState.value)
+        assertEquals("hello", f.drafts.drafts["me/new"]?.text)
+        gate.complete(Unit)
+        assertTrue(event.await() is ComposerEvent.Posted)
+        assertEquals(listOf("file1"), f.api.createCalls.single().fileIds)
+        assertTrue(f.drive.deleted.isEmpty())
+        assertNull(f.drafts.drafts["me/new"])
+    }
+
+    @Test
+    fun aPostThatFailsAfterCloseKeepsTheDraftAndCanBeReopened() = runTest {
+        val f = fixture()
+        f.api.createFailure = IOException("offline")
+        val event = async { f.viewModel.events.first() }
+        val gate = f.startSendingAPhotoPost()
+        f.viewModel.close(keepDraft = false)
+
+        gate.complete(Unit)
+
+        assertEquals(ComposerEvent.SendFailed(keptAsDraft = true), event.await())
+        assertEquals("hello", f.drafts.drafts["me/new"]?.text)
+        f.viewModel.reopenUnsent()
+        val reopened = f.viewModel.uiState.value!!
+        assertEquals(ComposerTarget.NewPost, reopened.target)
+        assertEquals("hello", f.viewModel.text.text.toString())
+        assertEquals(listOf("file1"), reopened.attachments.mapNotNull { it.remote?.id })
+        assertEquals(ComposerFailure.Generic, reopened.failure)
+        assertFalse(reopened.posting)
+        assertTrue(f.drive.deleted.isEmpty())
+    }
+
+    @Test
+    fun aPostThatFailsWithTheComposerStillOpenStaysThere() = runTest {
+        val f = fixture()
+        f.api.createFailure = IOException("offline")
+        val gate = f.startSendingAPhotoPost()
+
+        gate.complete(Unit)
+        f.viewModel.awaitSettled()
+
+        assertEquals(ComposerFailure.Generic, f.viewModel.uiState.value?.failure)
+        assertFalse(f.viewModel.uiState.value!!.posting)
+    }
+
+    @Test
+    fun attachmentsCannotChangeWhileAPostIsSending() = runTest {
+        val f = fixture()
+        val gate = f.startSendingAPhotoPost()
+        val attachment = f.viewModel.uiState.value!!.attachments.single()
+
+        f.viewModel.removeAttachment(attachment.localId)
+        f.viewModel.replaceAttachment(attachment.localId, photo("other.jpg"))
+        f.viewModel.addMedia(listOf(photo("more.jpg")))
+
+        assertEquals(listOf(attachment.localId), f.viewModel.uiState.value!!.attachments.map { it.localId })
+        assertTrue(f.drive.deleted.isEmpty())
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun theSameDraftCannotBeOpenedWhileItIsStillSending() = runTest {
+        val f = fixture()
+        val gate = f.startSendingAPhotoPost()
+        f.viewModel.close(keepDraft = true)
+        val event = async { f.viewModel.events.first() }
+
+        f.viewModel.open(ComposerTarget.NewPost, null)
+
+        assertEquals(ComposerEvent.StillSending, event.await())
+        assertNull(f.viewModel.uiState.value)
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun anEarlierPostFinishingLeavesANewerComposerOpen() = runTest {
+        val f = fixture()
+        val gate = f.startSendingAPhotoPost()
+        f.viewModel.close(keepDraft = true)
+        f.viewModel.open(ComposerTarget.Reply("p1"), parent())
+        f.viewModel.uiState.first { it != null }
+        f.viewModel.type("a second thing")
+        val event = async { f.viewModel.events.first() }
+
+        gate.complete(Unit)
+
+        assertTrue(event.await() is ComposerEvent.Posted)
+        assertEquals(ComposerTarget.Reply("p1"), f.viewModel.uiState.value?.target)
+        assertEquals("a second thing", f.viewModel.text.text.toString())
+    }
+
+    @Test
+    fun anEditThatFailsAfterCloseComesBackWhenThatPostIsEditedAgain() = runTest {
+        val f = fixture()
+        val note = parent(id = "n1", authorId = "me")
+        f.api.editFailure = IOException("offline")
+        f.viewModel.open(ComposerTarget.Edit("n1"), note)
+        f.viewModel.uiState.first { it != null }
+        f.viewModel.type("fixed typo")
+        val gate = CompletableDeferred<Unit>()
+        f.api.sendGate = gate
+        f.viewModel.submit()
+        while (!f.api.sendEntered) yield()
+        f.viewModel.close(keepDraft = false)
+        val event = async { f.viewModel.events.first() }
+
+        gate.complete(Unit)
+        assertEquals(ComposerEvent.SendFailed(keptAsDraft = false), event.await())
+        f.viewModel.open(ComposerTarget.Edit("n1"), note)
+        f.viewModel.uiState.first { it != null }
+
+        assertEquals("fixed typo", f.viewModel.text.text.toString())
+        assertTrue(f.viewModel.hasUnsavedChanges())
+    }
+
+    @Test
+    fun aPostOutlivingItsComposerReportsItsFailureOnItsOwn() = runTest {
+        val outliving = CoroutineScope(SupervisorJob())
+        val f = Fixture(3000, false, 1_000L, false, cleanupScope = outliving).also { viewModels += it.viewModel }
+        f.session.restore()
+        f.api.createFailure = IOException("offline")
+        val gate = f.startSendingAPhotoPost()
+        val store = ViewModelStore()
+        ViewModelProvider(store, viewModelFactory { initializer { f.viewModel } })[ComposerViewModel::class.java]
+
+        store.clear()
+        gate.complete(Unit)
+        while (f.unattended.isEmpty()) yield()
+
+        assertEquals(listOf<ComposerEvent>(ComposerEvent.SendFailed(keptAsDraft = true)), f.unattended.toList())
+        assertEquals("hello", f.drafts.drafts["me/new"]?.text)
+        outliving.coroutineContext.job.cancelAndJoin()
     }
 
     private suspend fun fixture(

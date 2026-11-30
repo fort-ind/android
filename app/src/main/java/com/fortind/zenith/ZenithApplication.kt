@@ -97,6 +97,7 @@ import com.fortind.zenith.timeline.TimelineStream
 import com.fortind.zenith.ui.feed.FeedViewModel
 import com.fortind.zenith.shortcuts.AndroidShortcutStore
 import com.fortind.zenith.shortcuts.LauncherShortcuts
+import com.fortind.zenith.composer.SendingPosts
 import com.fortind.zenith.widget.DataStoreWidgetRenderStore
 import com.fortind.zenith.widget.WidgetUpdater
 import com.fortind.zenith.ui.theme.AppNightModeSync
@@ -157,6 +158,7 @@ class AppContainer(application: Application) {
     val appIconSwitcher: AppIconSwitcher = PackageManagerAppIconSwitcher(application, scope)
     val foregroundTracker = AppForegroundTracker()
     val windowEvents = WindowEvents()
+    val sendingPosts = SendingPosts()
     private val notificationSyncStore: NotificationSyncStore = DataStoreNotificationSyncStore(application)
     private val androidNotifier = AndroidSystemNotifier(application)
     val systemNotifier: SystemNotifier = androidNotifier
