@@ -95,6 +95,15 @@ import com.fortind.zenith.ui.verticalScrollWithBar
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import com.fortind.zenith.ui.nav.AppDestination
+import com.fortind.zenith.ui.nav.OnTabReselected
+import com.fortind.zenith.ui.nav.scrollToTop
+import com.fortind.zenith.ui.PullThresholdHaptic
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.automirrored.outlined.Login
+import com.fortind.zenith.ui.SkeletonNotifications
 
 private val ContentMaxWidth = 720.dp
 private const val LOAD_MORE_THRESHOLD = 5
@@ -210,6 +219,7 @@ private fun ReadyContent(
     val gutter = if (wide) 24.dp else 16.dp
     val refreshing = state.loading && state.items.isNotEmpty()
     val pullState = rememberPullToRefreshState()
+    PullThresholdHaptic(pullState, refreshing)
 
     Column(
         modifier = Modifier
@@ -397,6 +407,8 @@ private fun NotificationList(
     val now by rememberNow()
     val items = state.items
 
+    OnTabReselected(AppDestination.NOTIFICATIONS) { listState.scrollToTop(animate = !reduceMotion) }
+
     LaunchedEffect(listState, state.filter) {
         snapshotFlow {
             val info = listState.layoutInfo
@@ -468,8 +480,8 @@ private fun NotificationList(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LoadingState() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (!rememberReduceMotion()) LoadingIndicator()
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        SkeletonNotifications(rows = 6)
     }
 }
 
@@ -479,6 +491,7 @@ private fun EmptyState(filtered: Boolean) {
     CenteredMessage {
         StatusMessage(
             shape = MaterialShapes.Cookie9Sided,
+            icon = Icons.Outlined.Notifications,
             title = stringResource(
                 if (filtered) R.string.notifications_empty_filtered_title else R.string.notifications_empty_title
             ),
@@ -496,6 +509,7 @@ private fun FailedState(onRetry: () -> Unit) {
     CenteredMessage {
         StatusMessage(
             shape = MaterialShapes.Sunny,
+            icon = Icons.Outlined.CloudOff,
             title = stringResource(R.string.notifications_failed_title),
             body = stringResource(R.string.notifications_failed_body),
         ) {
@@ -514,6 +528,7 @@ private fun GuestState(onLogIn: () -> Unit) {
     CenteredMessage {
         StatusMessage(
             shape = MaterialShapes.Cookie9Sided,
+            icon = Icons.AutoMirrored.Outlined.Login,
             title = stringResource(R.string.notifications_guest_title),
             body = stringResource(R.string.notifications_guest_body),
         ) {
@@ -537,6 +552,7 @@ private fun PermissionState() {
     CenteredMessage {
         StatusMessage(
             shape = MaterialShapes.Slanted,
+            icon = Icons.Outlined.Lock,
             title = stringResource(R.string.notifications_permission_title),
             body = stringResource(R.string.notifications_permission_body, FortInstance.HOST),
         ) {

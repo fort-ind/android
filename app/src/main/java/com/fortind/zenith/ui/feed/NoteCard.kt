@@ -88,6 +88,7 @@ import com.fortind.zenith.ui.motion.rememberThreadBounds
 import com.fortind.zenith.ui.motion.threadBounds
 import com.fortind.zenith.ui.pointerHover
 import com.fortind.zenith.ui.relativeTime
+import androidx.compose.animation.animateContentSize
 
 private const val LONG_TEXT_CHARS = 500
 private const val LONG_TEXT_LINES = 15
@@ -443,7 +444,7 @@ private fun NoteBody(note: Note, environment: NoteEnvironment, callbacks: NoteCa
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (note.textMfm.isNotEmpty()) {
             if (!focal && note.isLong()) {
-                CollapsibleText(note, textEnvironment, reveal.longExpanded, reveal.toggleLong)
+                CollapsibleText(note, textEnvironment, reveal.longExpanded, environment.reduceMotion, reveal.toggleLong)
             } else {
                 MfmContent(note.textMfm, textEnvironment, style = bodyStyle(focal))
             }
@@ -456,6 +457,7 @@ private fun NoteBody(note: Note, environment: NoteEnvironment, callbacks: NoteCa
                 now = environment.now,
                 signedIn = environment.signedIn,
                 onVote = { choices -> callbacks.vote(note, choices) },
+                reduceMotion = environment.reduceMotion,
             )
         }
         val linkUrl = remember(note.textMfm) { firstPreviewLink(note.textMfm) }
@@ -470,10 +472,11 @@ private fun bodyStyle(focal: Boolean) =
     if (focal) MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize) else MaterialTheme.typography.bodyLarge
 
 @Composable
-private fun CollapsibleText(note: Note, environment: MfmEnvironment, expanded: Boolean, onToggle: () -> Unit) {
+private fun CollapsibleText(note: Note, environment: MfmEnvironment, expanded: Boolean, reduceMotion: Boolean, onToggle: () -> Unit) {
     val surface = MaterialTheme.colorScheme.surface
+    val sizing = if (reduceMotion) Modifier else Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
     Column {
-        Box(modifier = if (expanded) Modifier else Modifier.heightIn(max = 240.dp).clipToBounds()) {
+        Box(modifier = sizing.then(if (expanded) Modifier else Modifier.heightIn(max = 240.dp).clipToBounds())) {
             MfmContent(note.textMfm, environment, style = MaterialTheme.typography.bodyLarge)
             if (!expanded) {
                 Box(

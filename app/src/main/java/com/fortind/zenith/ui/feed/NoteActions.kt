@@ -39,8 +39,16 @@ import com.fortind.zenith.timeline.Reactions
 import com.fortind.zenith.ui.mfm.CustomEmojiImage
 import com.fortind.zenith.ui.mfm.EmojiAspects
 import com.fortind.zenith.ui.pointerHover
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 
 private const val VISIBLE_REACTIONS = 16
+private const val CHIP_ENTRANCE_SCALE = 0.6f
 
 class NoteActionLabels(
     val react: String,
@@ -77,34 +85,51 @@ fun ReactionChips(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
     val sorted = remember(note.reactions) { note.reactions.entries.sortedByDescending { it.value } }
     val visible = if (expanded) sorted else sorted.take(VISIBLE_REACTIONS)
     val remoteOnly = stringResource(R.string.note_reaction_remote_only)
+    val composedBefore = remember(note.id) { BooleanArray(1) }
+    SideEffect { composedBefore[0] = true }
+    val entranceSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.padding(top = 4.dp),
     ) {
-        visible.forEach { (key, count) ->
-            val usable = environment.signedIn && Reactions.toApi(key, environment.localEmojiNames) != null
-            val selected = Reactions.sameReaction(note.myReaction, key)
-            val chip = @Composable {
-                ReactionChip(
-                    reactionKey = key,
-                    count = count,
-                    selected = selected,
-                    enabled = usable || !environment.signedIn,
-                    note = note,
-                    environment = environment,
-                    onClick = { callbacks.toggleReaction(note, key) },
-                    modifier = if (usable || !environment.signedIn) Modifier.hoverCard(HoverTarget.Reactors(ReactorsKey(note.id, key, count))) else Modifier,
-                )
-            }
-            if (environment.signedIn && !usable) {
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                    tooltip = { PlainTooltip { Text(remoteOnly) } },
-                    state = rememberTooltipState(),
-                ) { chip() }
-            } else {
-                chip()
+        visible.forEach { (reaction, count) ->
+            key(reaction) {
+                val usable = environment.signedIn && Reactions.toApi(reaction, environment.localEmojiNames) != null
+                val selected = Reactions.sameReaction(note.myReaction, reaction)
+                val appear = remember { if (composedBefore[0] && !environment.reduceMotion) Animatable(0f) else null }
+                if (appear != null) LaunchedEffect(appear) { appear.animateTo(1f, entranceSpec) }
+                val entrance = if (appear == null) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer {
+                        val scale = CHIP_ENTRANCE_SCALE + (1f - CHIP_ENTRANCE_SCALE) * appear.value
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = appear.value.coerceIn(0f, 1f)
+                    }
+                }
+                val chip = @Composable {
+                    ReactionChip(
+                        reactionKey = reaction,
+                        count = count,
+                        selected = selected,
+                        enabled = usable || !environment.signedIn,
+                        note = note,
+                        environment = environment,
+                        onClick = { callbacks.toggleReaction(note, reaction) },
+                        modifier = if (usable || !environment.signedIn) entrance.hoverCard(HoverTarget.Reactors(ReactorsKey(note.id, reaction, count))) else entrance,
+                    )
+                }
+                if (environment.signedIn && !usable) {
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                        tooltip = { PlainTooltip { Text(remoteOnly) } },
+                        state = rememberTooltipState(),
+                    ) { chip() }
+                } else {
+                    chip()
+                }
             }
         }
         if (!expanded && sorted.size > VISIBLE_REACTIONS) {
@@ -125,6 +150,20 @@ fun ReactionChips(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
 }
 
 @Composable
+private fun rememberSelectionBlend(selected: Boolean, reduceMotion: Boolean): Float {
+    val target = if (selected) 1f else 0f
+    val first = remember { target }
+    val hasChanged = remember { BooleanArray(1) }
+    val blend = remember { Animatable(target) }
+    if (target != first) hasChanged[0] = true
+    if (hasChanged[0]) {
+        val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        LaunchedEffect(target) { blend.animateTo(target, spec) }
+    }
+    return if (reduceMotion) target else blend.value.coerceIn(0f, 1f)
+}
+
+@Composable
 internal fun ReactionChip(
     reactionKey: String,
     count: Int,
@@ -138,18 +177,16 @@ internal fun ReactionChip(
     val description = stringResource(R.string.note_reaction_description, Reactions.spokenName(reactionKey), count)
     var hovered by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val container = when {
-        selected -> colors.primaryContainer
-        hovered -> colors.surfaceContainerHighest
-        else -> colors.surfaceContainerHigh
-    }
+    val reduceMotion = environment.reduceMotion
+    val blend = rememberSelectionBlend(selected, reduceMotion)
+    val idle = if (hovered) colors.surfaceContainerHighest else colors.surfaceContainerHigh
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = container,
-        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-        border = if (selected) BorderStroke(1.dp, colors.primary) else null,
+        color = lerp(idle, colors.primaryContainer, blend),
+        contentColor = lerp(colors.onSurfaceVariant, colors.onPrimaryContainer, blend),
+        border = if (blend > 0f) BorderStroke(1.dp, colors.primary.copy(alpha = blend)) else null,
         modifier = modifier
             .pointerHover { hovered = it }
             .semantics {
@@ -157,10 +194,11 @@ internal fun ReactionChip(
                 this.selected = selected
             },
     ) {
+        val sizing = if (reduceMotion) Modifier else Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp),
+            modifier = sizing.heightIn(min = 32.dp).padding(horizontal = 10.dp),
         ) {
             ReactionGlyph(reactionKey, note, environment, sizeDp = 18)
             Text(count.toString(), style = MaterialTheme.typography.labelLarge)

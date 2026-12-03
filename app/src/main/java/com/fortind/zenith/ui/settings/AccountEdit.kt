@@ -91,6 +91,7 @@ import com.fortind.zenith.ui.rememberReduceMotion
 import java.text.DateFormat
 import java.util.Date
 import java.util.TimeZone
+import androidx.compose.material.icons.outlined.Lock
 
 private val AvatarSize = 88.dp
 private val AvatarRing = 4.dp
@@ -402,6 +403,7 @@ internal fun ReauthorizePrompt(
 
     StatusMessage(
         shape = MaterialShapes.Slanted,
+        icon = Icons.Outlined.Lock,
         title = stringResource(title),
         body = stringResource(body, FortInstance.HOST),
     ) {

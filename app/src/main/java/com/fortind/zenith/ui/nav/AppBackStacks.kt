@@ -9,6 +9,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 @Stable
 class AppBackStacks(
@@ -21,6 +24,10 @@ class AppBackStacks(
 
     var tab: AppDestination by mutableStateOf(initialTab)
         private set
+
+    private val reselections = MutableSharedFlow<AppDestination>(extraBufferCapacity = 1)
+
+    val reselected: SharedFlow<AppDestination> = reselections.asSharedFlow()
 
     var fixedTab: AppDestination? = null
 
@@ -45,10 +52,10 @@ class AppBackStacks(
 
     fun select(destination: AppDestination) {
         if (leavesFixedTab(destination)) return
-        if (destination == tab) {
-            popToRoot()
-        } else {
-            tab = destination
+        when {
+            destination != tab -> tab = destination
+            current.size > 1 -> popToRoot()
+            else -> reselections.tryEmit(destination)
         }
     }
 

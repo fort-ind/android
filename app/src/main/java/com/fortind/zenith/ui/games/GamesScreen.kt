@@ -122,6 +122,9 @@ import com.fortind.zenith.ui.rememberReduceMotion
 import com.fortind.zenith.ui.scrollbar
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import com.fortind.zenith.ui.nav.AppDestination
+import com.fortind.zenith.ui.nav.OnTabReselected
+import com.fortind.zenith.ui.nav.scrollToTop
 
 private val HeaderMaxWidth = 720.dp
 
@@ -418,6 +421,8 @@ private fun GameGrid(
     }
     val segmented = columns == 1 && hingeSplit == null
     val gridState = rememberLazyGridState()
+    val reduceMotion = rememberReduceMotion()
+    OnTabReselected(AppDestination.GAMES) { gridState.scrollToTop(animate = !reduceMotion) }
     LazyVerticalGrid(
         columns = hingeSplit ?: GridCells.Fixed(columns),
         state = gridState,
@@ -436,7 +441,9 @@ private fun GameGrid(
     ) {
         sections.forEach { section ->
             stickyHeader(key = "header:${section.letter}", contentType = "header") {
-                SectionHeader(section.letter)
+                Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem(placementSpec = null)) {
+                    SectionHeader(section.letter)
+                }
             }
             itemsIndexed(section.games, key = { _, game -> game.url }, contentType = { _, _ -> "game" }) { index, game ->
                 GameItem(
@@ -448,6 +455,7 @@ private fun GameGrid(
                         ListItemDefaults.segmentedShapes(index = 0, count = 1)
                     },
                     actions = actions,
+                    modifier = if (reduceMotion) Modifier else Modifier.animateItem(),
                 )
             }
         }
@@ -596,6 +604,7 @@ private fun SearchResults(query: String, results: List<Game>, onOpen: (Game) -> 
         return
     }
     val listState = rememberLazyListState()
+    val reduceMotion = rememberReduceMotion()
     LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().scrollbar(listState)) {
         items(results, key = { it.url }) { game ->
             var hovered by remember { mutableStateOf(false) }
@@ -610,7 +619,7 @@ private fun SearchResults(query: String, results: List<Game>, onOpen: (Game) -> 
                         Color.Transparent
                     },
                 ),
-                modifier = Modifier
+                modifier = (if (reduceMotion) Modifier else Modifier.animateItem())
                     .fillMaxWidth()
                     .pointerHover { hovered = it },
             ) {

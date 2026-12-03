@@ -73,6 +73,10 @@ import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.ui.PrimaryButton
 import com.fortind.zenith.ui.StatusMessage
 import com.fortind.zenith.ui.scrollbar
+import com.fortind.zenith.ui.rememberReduceMotion
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Forum
+import com.fortind.zenith.ui.SkeletonPosts
 
 private val ThreadMaxWidth = FeedMaxWidth
 
@@ -123,7 +127,7 @@ fun ThreadPane(
         Box(modifier = Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.TopCenter) {
             when {
                 thread == null -> Unit
-                thread.note == null && thread.loading -> FeedLoading()
+                thread.note == null && thread.loading -> SkeletonPosts(rows = 4)
                 thread.note == null -> ThreadFailed(onRetry)
                 else -> ThreadContent(thread, thread.note, environment, callbacks, onLoadMoreReplies, onToggleBranch, onLoadMoreBranch, onLoadRenotes, onLoadReactions)
             }
@@ -167,6 +171,7 @@ private fun ThreadContent(
         if (!thread.loading && focalIndex > 0) listState.requestScrollToItem(focalIndex)
     }
     val itemModifier = Modifier.widthIn(max = ThreadMaxWidth).fillMaxWidth()
+    val reduceMotion = rememberReduceMotion()
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
@@ -201,19 +206,20 @@ private fun ThreadContent(
         if (people != null) {
             if (tab == ThreadTab.Reactions && focal.reactions.isNotEmpty()) {
                 item(key = "reactions:filters", contentType = "filters") {
-                    ReactionFilters(focal, filterKey, environment, itemModifier) { reactionFilter = it }
+                    val filtersModifier = if (reduceMotion) itemModifier else itemModifier.animateItem()
+                    ReactionFilters(focal, filterKey, environment, filtersModifier) { reactionFilter = it }
                 }
             }
-            threadPeople(people, itemModifier, environment, focal, callbacks) {
+            threadPeople(people, itemModifier, reduceMotion, environment, focal, callbacks) {
                 if (tab == ThreadTab.Renotes) onLoadRenotes(it) else onLoadReactions(filterKey, it)
             }
             return@LazyColumn
         }
         if (thread.loading && thread.replies.isEmpty()) {
-            item(key = "replies:loading", contentType = "loading") { FeedLoading() }
+            item(key = "replies:loading", contentType = "loading") { SkeletonPosts(rows = 3) }
         }
         items(rows, key = { it.key }, contentType = { it::class }) { row ->
-            Column(modifier = itemModifier) {
+            Column(modifier = if (reduceMotion) itemModifier else itemModifier.animateItem()) {
                 when (row) {
                     is ReplyRow.Item -> NoteCard(
                         note = row.note,
@@ -307,6 +313,7 @@ private fun ReactionFilters(focal: Note, selected: String?, environment: NoteEnv
 private fun LazyListScope.threadPeople(
     people: ThreadPeople,
     itemModifier: Modifier,
+    reduceMotion: Boolean,
     environment: NoteEnvironment,
     focal: Note,
     callbacks: NoteCallbacks,
@@ -332,7 +339,7 @@ private fun LazyListScope.threadPeople(
                     supportingContent = { Text(person.user.fullHandle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingContent = person.reaction?.let { reaction -> { ReactionGlyph(reaction, focal, environment, sizeDp = 24) } },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = itemModifier,
+                    modifier = if (reduceMotion) itemModifier else itemModifier.animateItem(),
                 ) {
                     PersonName(person.user)
                 }
@@ -500,6 +507,7 @@ private fun ThreadFailed(onRetry: () -> Unit) {
     Box(modifier = Modifier.widthIn(max = 480.dp).padding(16.dp)) {
         StatusMessage(
             shape = MaterialShapes.Cookie9Sided,
+            icon = Icons.Outlined.CloudOff,
             title = stringResource(R.string.thread_failed),
             body = stringResource(R.string.feed_failed_body),
         ) {
@@ -514,6 +522,7 @@ fun ThreadPlaceholder(modifier: Modifier = Modifier) {
         Box(modifier = Modifier.widthIn(max = 420.dp)) {
             StatusMessage(
                 shape = MaterialShapes.Pill,
+                icon = Icons.Outlined.Forum,
                 title = stringResource(R.string.thread_placeholder_title),
                 body = stringResource(R.string.thread_placeholder_body),
             ) {}

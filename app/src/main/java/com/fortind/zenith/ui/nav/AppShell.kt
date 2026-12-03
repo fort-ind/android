@@ -41,6 +41,19 @@ import com.fortind.zenith.ui.discovery.HashtagsPage
 import com.fortind.zenith.ui.discovery.SearchResultsPage
 import com.fortind.zenith.ui.discovery.TagPage
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
+import androidx.navigation3.scene.Scene
+import com.fortind.zenith.ui.motion.PAGE_MOTION_MS
+import com.fortind.zenith.ui.motion.PageSlideDistance
+import com.fortind.zenith.ui.motion.fadeThrough
+import com.fortind.zenith.ui.motion.pageArrival
+import com.fortind.zenith.ui.motion.pageBack
+import com.fortind.zenith.ui.motion.pageBackPreview
+import com.fortind.zenith.ui.motion.pageForward
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -155,6 +168,8 @@ import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialHost
 import com.fortind.zenith.ui.social.SocialUi
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 
 private const val MAX_BADGE_COUNT = 99
 private val ListPaneWidth = 440.dp
@@ -420,7 +435,7 @@ fun AppShell(
                         icon = {
                             Box {
                                 Icon(
-                                    imageVector = destination.icon,
+                                    imageVector = if (stacks.tab == destination) destination.selectedIcon else destination.icon,
                                     contentDescription = if (destination == AppDestination.NOTIFICATIONS && unreadCount > 0) {
                                         pluralStringResource(R.plurals.nav_notifications_unread, unreadCount, unreadCount)
                                     } else {
@@ -486,18 +501,20 @@ fun AppShell(
                 Box(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.fillMaxSize()) {
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            AppNavDisplay(
-                                stacks = stacks,
-                                contentPadding = innerPadding,
-                                ui = ui,
-                                twoPane = twoPane,
-                                paneExpansion = paneExpansion,
-                                detailCollapsed = detailCollapsed,
-                                showHomeComposeButton = !composeInRail,
-                                gamesViewModel = gamesViewModel,
-                                notificationsViewModel = notificationsViewModel,
-                                backPreview = tabBackPreview,
-                            )
+                            CompositionLocalProvider(LocalTabReselects provides stacks.reselected) {
+                                AppNavDisplay(
+                                    stacks = stacks,
+                                    contentPadding = innerPadding,
+                                    ui = ui,
+                                    twoPane = twoPane,
+                                    paneExpansion = paneExpansion,
+                                    detailCollapsed = detailCollapsed,
+                                    showHomeComposeButton = !composeInRail,
+                                    gamesViewModel = gamesViewModel,
+                                    notificationsViewModel = notificationsViewModel,
+                                    backPreview = tabBackPreview,
+                                )
+                            }
                         }
                         if (showSideColumn) {
                             SideColumn(
@@ -642,7 +659,8 @@ private fun AppNavDisplay(
                 tabState.animateTo(stacks.tab)
                 settlingPreview = false
             }
-            else -> tabState.snapTo(stacks.tab)
+            reduceMotion -> tabState.snapTo(stacks.tab)
+            else -> tabState.animateTo(stacks.tab)
         }
     }
     val previewScale by animateFloatAsState(
@@ -659,7 +677,8 @@ private fun AppNavDisplay(
             },
         transitionSpec = {
             when {
-                !slidesBack -> EnterTransition.None togetherWith ExitTransition.None
+                !slidesBack && reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                !slidesBack -> fadeThrough()
                 targetState == AppDestination.HOME ->
                     slideIntoContainer(SlideDirection.End, PaneMotionDefaults.OffsetAnimationSpec) togetherWith
                         slideOutOfContainer(SlideDirection.End, PaneMotionDefaults.OffsetAnimationSpec)
@@ -669,19 +688,21 @@ private fun AppNavDisplay(
             }
         },
     ) { shownTab ->
-        holder.SaveableStateProvider(shownTab.name) {
-            TabNavDisplay(
-                tab = shownTab,
-                stacks = stacks,
-                contentPadding = contentPadding,
-                ui = ui,
-                twoPane = twoPane,
-                paneExpansion = paneExpansion,
-                detailCollapsed = detailCollapsed,
-                showHomeComposeButton = showHomeComposeButton,
-                gamesViewModel = gamesViewModel,
-                notificationsViewModel = notificationsViewModel,
-            )
+        CompositionLocalProvider(LocalCaptionClaimsActive provides (slidesBack || shownTab == stacks.tab)) {
+            holder.SaveableStateProvider(shownTab.name) {
+                TabNavDisplay(
+                    tab = shownTab,
+                    stacks = stacks,
+                    contentPadding = contentPadding,
+                    ui = ui,
+                    twoPane = twoPane,
+                    paneExpansion = paneExpansion,
+                    detailCollapsed = detailCollapsed,
+                    showHomeComposeButton = showHomeComposeButton,
+                    gamesViewModel = gamesViewModel,
+                    notificationsViewModel = notificationsViewModel,
+                )
+            }
         }
     }
 }
@@ -746,21 +767,48 @@ private fun TabNavDisplay(
     val strategy = remember(listDetailStrategy, detailCollapsed) {
         DetailCollapsedSceneStrategy(listDetailStrategy, detailCollapsed)
     }
+    val tracker = remember { PaneArrivals() }
+    val stack = stacks.stack(tab).toList()
+    val arrivals = remember(stack) { tracker.onStack(stack) }
+    val slideDistance = with(LocalDensity.current) { PageSlideDistance.roundToPx() }
+    val sharedMotion = LocalNoteEnvironment.current.motion
+    val cardTransforms = { scene: Scene<AppRoute> ->
+        val noteId = scene.entries.lastOrNull()?.metadata?.get(ThreadNoteIdKey) as? String
+        noteId != null && sharedMotion?.hasThreadSource(noteId) == true
+    }
     NavDisplay(
         backStack = stacks.stack(tab),
         onBack = { stacks.pop() },
         sceneStrategies = listOf(strategy),
         sharedTransitionScope = sharedScope,
-        transitionSpec = if (reduceMotion) ({ EnterTransition.None togetherWith ExitTransition.None }) else defaultTransitionSpec(),
-        popTransitionSpec = if (reduceMotion) ({ EnterTransition.None togetherWith ExitTransition.None }) else defaultPopTransitionSpec(),
-        predictivePopTransitionSpec = if (reduceMotion) ({ _ -> EnterTransition.None togetherWith ExitTransition.None }) else defaultPredictivePopTransitionSpec(),
+        transitionSpec = {
+            when {
+                reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                sameTopEntry() || cardTransforms(targetState) -> defaultTransitionSpec<AppRoute>().invoke(this)
+                else -> pageForward(slideDistance)
+            }
+        },
+        popTransitionSpec = {
+            when {
+                reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                sameTopEntry() || cardTransforms(initialState) -> defaultPopTransitionSpec<AppRoute>().invoke(this)
+                else -> pageBack(slideDistance)
+            }
+        },
+        predictivePopTransitionSpec = { edge ->
+            when {
+                reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                cardTransforms(initialState) -> defaultPredictivePopTransitionSpec<AppRoute>().invoke(this, edge)
+                else -> pageBackPreview()
+            }
+        },
         entryProvider = { route ->
             when (route) {
                 AppRoute.Home -> NavEntry(
                     key = route,
                     metadata = listMetadata,
                 ) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List) {
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         HomeScreen(
                             ui = ui,
                             twoPane = twoPane,
@@ -774,13 +822,13 @@ private fun TabNavDisplay(
                     }
                 }
                 AppRoute.Games -> NavEntry(route) {
-                    EntryPage(contentPadding, null) { GamesScreen(viewModel = gamesViewModel) }
+                    EntryPage(contentPadding, null, arrivals, route) { GamesScreen(viewModel = gamesViewModel) }
                 }
                 AppRoute.Notifications -> NavEntry(
                     key = route,
                     metadata = listMetadata,
                 ) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List) {
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         NotificationsScreen(
                             viewModel = notificationsViewModel,
                             onOpenNote = { noteId -> stacks.push(AppRoute.Thread(noteId)) },
@@ -798,7 +846,7 @@ private fun TabNavDisplay(
                     key = route,
                     metadata = if (people.myUserId != null) personMetadata else emptyMap(),
                 ) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List) {
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         ProfileScreen(
                             ui = ui,
                             onEditProfile = stacks::openEditProfile,
@@ -808,10 +856,10 @@ private fun TabNavDisplay(
                     }
                 }
                 AppRoute.Scheduled -> NavEntry(route) {
-                    EntryPage(contentPadding, null) { ScheduledScreen(ui = ui, onBack = { stacks.pop() }) }
+                    EntryPage(contentPadding, null, arrivals, route) { ScheduledScreen(ui = ui, onBack = { stacks.pop() }) }
                 }
                 is AppRoute.Settings -> NavEntry(key = route, contentKey = "settings") {
-                    EntryPage(contentPadding, null) {
+                    EntryPage(contentPadding, null, arrivals, route) {
                         SettingsScreen(
                             editProfileRequested = route.openEditProfile,
                             onEditProfileHandled = stacks::editProfileHandled,
@@ -819,7 +867,7 @@ private fun TabNavDisplay(
                     }
                 }
                 is AppRoute.Person -> NavEntry(key = route, metadata = personMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List) {
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         PersonPage(
                             userId = route.userId,
                             ui = ui,
@@ -829,7 +877,7 @@ private fun TabNavDisplay(
                     }
                 }
                 is AppRoute.PersonHandle -> NavEntry(key = route, metadata = personMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List) {
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         PersonByHandlePage(
                             username = route.username,
                             host = route.host,
@@ -840,7 +888,7 @@ private fun TabNavDisplay(
                     }
                 }
                 is AppRoute.FollowList -> NavEntry(route) {
-                    EntryPage(contentPadding, null) {
+                    EntryPage(contentPadding, null, arrivals, route) {
                         FollowListScreen(
                             userId = route.userId,
                             initialKind = route.kind,
@@ -851,13 +899,13 @@ private fun TabNavDisplay(
                     }
                 }
                 is AppRoute.Tag -> NavEntry(key = route, metadata = listMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List) { TagPage(route.tag, ui, onBack = { stacks.pop() }) }
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { TagPage(route.tag, ui, onBack = { stacks.pop() }) }
                 }
                 is AppRoute.Search -> NavEntry(key = route, metadata = listMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List) { SearchResultsPage(route.query, ui, onBack = { stacks.pop() }) }
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { SearchResultsPage(route.query, ui, onBack = { stacks.pop() }) }
                 }
                 AppRoute.Hashtags -> NavEntry(route) {
-                    EntryPage(contentPadding, null) {
+                    EntryPage(contentPadding, null, arrivals, route) {
                         HashtagsPage(
                             discovery = ui.discovery,
                             onOpenTag = { tag -> stacks.openTag(tag, shortcuts) },
@@ -867,10 +915,10 @@ private fun TabNavDisplay(
                 }
                 is AppRoute.Thread -> NavEntry(
                     key = route,
-                    metadata = ListDetailSceneStrategy.detailPane() + mapOf(DetailPaneMarker to true),
+                    metadata = ListDetailSceneStrategy.detailPane() + mapOf(DetailPaneMarker to true, ThreadNoteIdKey to route.noteId),
                 ) {
                     val feed by ui.feed.uiState.collectAsStateWithLifecycle()
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.Detail) {
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.Detail, arrivals, route) {
                         ThreadPane(
                             thread = feed.thread?.takeIf { it.noteId == route.noteId },
                             environment = LocalNoteEnvironment.current,
@@ -892,14 +940,40 @@ private fun TabNavDisplay(
     )
 }
 
+private fun AnimatedContentTransitionScope<Scene<AppRoute>>.sameTopEntry(): Boolean =
+    initialState.entries.lastOrNull()?.contentKey == targetState.entries.lastOrNull()?.contentKey
+
 @Composable
-private fun EntryPage(contentPadding: PaddingValues, paneRole: ThreePaneScaffoldRole?, content: @Composable () -> Unit) {
+private fun EntryPage(
+    contentPadding: PaddingValues,
+    paneRole: ThreePaneScaffoldRole?,
+    arrivals: PaneArrivals,
+    route: AppRoute,
+    content: @Composable () -> Unit,
+) {
     val pane = remember { CaptionPane() }
     EntryVisibilityScope(paneRole) {
         CompositionLocalProvider(LocalCaptionPane provides pane) {
-            Padded(contentPadding, Modifier.captionPane(pane), content)
+            Padded(contentPadding, Modifier.captionPane(pane)) { ArrivingPane(arrivals, route, content) }
         }
     }
+}
+
+@Composable
+private fun ArrivingPane(arrivals: PaneArrivals, route: AppRoute, content: @Composable () -> Unit) {
+    val inPane = LocalListDetailSceneScope.current != null
+    val reduceMotion = rememberReduceMotion()
+    val forward = remember(route) { arrivals.claim(route).takeIf { inPane && !reduceMotion } }
+    if (forward == null) {
+        content()
+        return
+    }
+    val progress = remember(route) { Animatable(0f) }
+    LaunchedEffect(route) { progress.animateTo(1f, tween(PAGE_MOTION_MS, easing = FastOutSlowInEasing)) }
+    val distance = with(LocalDensity.current) { PageSlideDistance.toPx() }
+    val towardsEnd = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -distance else distance
+    val startOffset = if (forward) towardsEnd else -towardsEnd
+    Box(Modifier.fillMaxSize().pageArrival({ progress.value }, startOffset)) { content() }
 }
 
 @Composable

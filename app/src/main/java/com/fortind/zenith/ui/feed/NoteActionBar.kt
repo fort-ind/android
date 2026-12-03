@@ -101,12 +101,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
+import com.fortind.zenith.timeline.Reactions
+import kotlinx.coroutines.CoroutineStart
 
 private const val COUNT_CACHE_SIZE = 64
 private const val TIP_DELAY_MS = 600L
 private const val PRESS_ALPHA = 0.12f
 private const val HOVER_ALPHA = 0.08f
 private const val DISABLED_ALPHA = 0.38f
+private const val POP_SCALE = 1.35f
+private const val POP_RISE_MS = 90
 private const val NONE = -1
 private const val REPLY = 0
 private const val RENOTE = 1
@@ -205,6 +214,8 @@ fun NoteActionBar(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
     val kit = LocalNoteActionKit.current ?: rememberNoteActionKit()
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val popSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val signedIn = environment.signedIn
     val renoted = note.id in environment.renoted
     val renoteEnabled = note.canRenote(environment.myUserId) || !signedIn
@@ -255,6 +266,11 @@ fun NoteActionBar(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
                     else -> colors.onSurfaceVariant
                 },
                 accent = colors.primary,
+                noteId = note.id,
+                myReaction = note.myReaction,
+                reduceMotion = environment.reduceMotion,
+                popSpec = popSpec,
+                fadeSpec = fadeSpec,
             ),
         ).hostedPopupAnchor(anchor),
     ) {
@@ -367,6 +383,11 @@ private data class ActionBarElement(
     val color: Color,
     val renoteColor: Color,
     val accent: Color,
+    val noteId: String,
+    val myReaction: String?,
+    val reduceMotion: Boolean,
+    val popSpec: FiniteAnimationSpec<Float>,
+    val fadeSpec: FiniteAnimationSpec<Float>,
 ) : ModifierNodeElement<ActionBarNode>() {
     override fun create() = ActionBarNode(this)
 
@@ -395,6 +416,10 @@ private class ActionBarNode(element: ActionBarElement) : DelegatingNode(), Layou
     private var focused = false
     private var focusedCell = REPLY
     private var tipJob: Job? = null
+    private val pop = Animatable(1f)
+    private val fade = Animatable(1f)
+    private var popCell = NONE
+    private var fadeFrom: Color? = null
 
     private val focusTarget = delegate(
         FocusTargetModifierNode(onFocusChange = { _, now ->
@@ -461,10 +486,41 @@ private class ActionBarNode(element: ActionBarElement) : DelegatingNode(), Layou
     )
 
     fun update(element: ActionBarElement) {
+        val previous = spec
         spec = element
+        if (previous.noteId == element.noteId && !element.reduceMotion) animateChange(previous, element)
         invalidateMeasurement()
         invalidateDraw()
         invalidateSemantics()
+    }
+
+    private fun animateChange(previous: ActionBarElement, next: ActionBarElement) {
+        if (previous.renoted != next.renoted) fadeRenoteFrom(previous.renoteColor)
+        when {
+            next.renoted && !previous.renoted && next.renotes > previous.renotes -> popGlyph(RENOTE)
+            next.myReaction != null && !Reactions.sameReaction(previous.myReaction, next.myReaction) -> popGlyph(REACT)
+        }
+    }
+
+    private fun popGlyph(cell: Int) {
+        popCell = cell
+        coroutineScope.launch {
+            pop.animateTo(POP_SCALE, tween(POP_RISE_MS))
+            pop.animateTo(1f, spec.popSpec)
+        }
+    }
+
+    private fun fadeRenoteFrom(color: Color) {
+        fadeFrom = color
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            fade.snapTo(0f)
+            fade.animateTo(1f, spec.fadeSpec)
+        }
+    }
+
+    override fun onReset() {
+        popCell = NONE
+        fadeFrom = null
     }
 
     private fun scheduleTip(cell: Int) {
@@ -548,7 +604,7 @@ private class ActionBarNode(element: ActionBarElement) : DelegatingNode(), Layou
             val left = leftOf(cell)
             val cellSize = sizeOf(cell)
             val enabled = cell != RENOTE || spec.renoteEnabled
-            val tone = if (cell == RENOTE) spec.renoteColor else spec.color
+            val tone = if (cell == RENOTE) renoteTone() else spec.color
             if (enabled && cell == pressed) drawRoundRect(spec.color.copy(alpha = PRESS_ALPHA), Offset(left, 0f), Size(cellSize, size.height), radius)
             else if (enabled && cell == hovered) drawRoundRect(spec.color.copy(alpha = HOVER_ALPHA), Offset(left, 0f), Size(cellSize, size.height), radius)
             if (focused && cell == focusedCell) {
@@ -577,12 +633,20 @@ private class ActionBarNode(element: ActionBarElement) : DelegatingNode(), Layou
                 REACT -> spec.kit.react
                 else -> spec.kit.more
             }
-            with(painter) { draw(glyphX, top, glyph, tone) }
+            val popped = if (cell == popCell) pop.value else 1f
+            scale(popped, Offset(glyphX + glyph / 2f, size.height / 2f)) {
+                with(painter) { draw(glyphX, top, glyph, tone) }
+            }
             text?.let {
                 val textX = if (rtl) glyphX - gap - it.size.width else glyphX + glyph + gap
                 drawText(it, tone, Offset(textX, (size.height - it.size.height) / 2f))
             }
         }
+    }
+
+    private fun renoteTone(): Color {
+        val from = fadeFrom ?: return spec.renoteColor
+        return lerp(from, spec.renoteColor, fade.value.coerceIn(0f, 1f))
     }
 
     override fun SemanticsPropertyReceiver.applySemantics() {

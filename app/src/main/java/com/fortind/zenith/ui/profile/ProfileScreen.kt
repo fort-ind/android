@@ -53,6 +53,8 @@ import com.fortind.zenith.ui.scheduled.ScheduledStatus
 import com.fortind.zenith.ui.scheduled.ScheduledViewModel
 import com.fortind.zenith.ui.social.SocialUi
 import com.fortind.zenith.ui.verticalScrollWithBar
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.AccountCircle
 
 @Composable
 fun ProfileScreen(
@@ -133,6 +135,7 @@ private fun ProfileMessage(
             if (state == ProfileUiState.Guest) {
                 StatusMessage(
                     shape = MaterialShapes.Cookie9Sided,
+                    icon = Icons.Outlined.AccountCircle,
                     title = stringResource(R.string.profile_guest_title),
                     body = stringResource(R.string.profile_guest_body),
                 ) {
@@ -145,6 +148,7 @@ private fun ProfileMessage(
             } else {
                 StatusMessage(
                     shape = MaterialShapes.Sunny,
+                    icon = Icons.Outlined.CloudOff,
                     title = stringResource(R.string.profile_unavailable_title),
                     body = stringResource(R.string.profile_unavailable_body),
                 ) {

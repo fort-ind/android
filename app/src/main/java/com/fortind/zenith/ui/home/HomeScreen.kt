@@ -26,7 +26,6 @@ import com.fortind.zenith.ui.discovery.SearchOverlay
 import com.fortind.zenith.ui.discovery.rememberSearchInput
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
@@ -118,6 +117,18 @@ import com.fortind.zenith.ui.revealTopBarOnWheel
 import com.fortind.zenith.ui.scrollbar
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialUi
+import com.fortind.zenith.ui.nav.AppDestination
+import com.fortind.zenith.ui.nav.OnTabReselected
+import com.fortind.zenith.ui.nav.scrollToTop
+import com.fortind.zenith.ui.nav.expand
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
+import com.fortind.zenith.ui.PullThresholdHaptic
 
 private val CaptionSwitcherBottomGap = 12.dp
 private val SwitcherTouchInset = 4.dp
@@ -287,6 +298,13 @@ private fun FeedPane(
         }
     }
 
+    OnTabReselected(AppDestination.HOME) {
+        feedViewModel.showPending()
+        val list = listStates.getValue(feedViewModel.uiState.value.selected)
+        list.scrollToTop(animate = !reduceMotion)
+        scrollBehavior.state.expand(animate = !reduceMotion)
+    }
+
     val listShown = !(onLists && feed.signedIn && (collections.needsPermission || chosenCollection == null))
     ReportDrawnWhen { !listShown || timeline.status.isSettled }
     val topBarReveal = rememberTopBarReveal(
@@ -393,6 +411,7 @@ private fun FeedPane(
         },
     ) { innerPadding ->
         val pullState = rememberPullToRefreshState()
+        PullThresholdHaptic(pullState, timeline.refreshing)
         PullToRefreshBox(
             isRefreshing = timeline.refreshing,
             onRefresh = feedViewModel::refresh,
@@ -406,9 +425,19 @@ private fun FeedPane(
                 )
             },
         ) {
-            Crossfade(
+            val slideSpec = MaterialTheme.motionScheme.defaultEffectsSpec<IntOffset>()
+            AnimatedContent(
                 targetState = selected,
-                animationSpec = if (reduceMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
+                modifier = Modifier.clipToBounds(),
+                transitionSpec = {
+                    if (reduceMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        val direction = if (targetState.ordinal > initialState.ordinal) SlideDirection.Start else SlideDirection.End
+                        slideIntoContainer(direction, slideSpec) togetherWith
+                            slideOutOfContainer(direction, slideSpec) using null
+                    }
+                },
                 label = "timeline",
             ) { kind ->
                 val listsSignedIn = kind == TimelineKind.Lists && feed.signedIn

@@ -139,6 +139,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.fortind.zenith.timeline.Reactions
 
 val LocalNoteEnvironment = compositionLocalOf<NoteEnvironment> { error("LocalNoteEnvironment is provided by SocialHost") }
 
@@ -199,6 +202,7 @@ fun SocialHost(
     val animateMedia = rememberAnimateMedia(reduceMotion)
     val listStates = rememberTimelineListStates()
     val motion = remember { SharedMotion() }
+    val haptics = LocalHapticFeedback.current
 
     var pickerNoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewerNoteId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -261,6 +265,7 @@ fun SocialHost(
         selectedNoteId,
         playback,
         motion,
+        reduceMotion,
     ) {
         NoteEnvironment(
             linkPreviews = linkPreviews,
@@ -279,6 +284,7 @@ fun SocialHost(
             selectedNoteId = selectedNoteId,
             playback = playback,
             motion = motion,
+            reduceMotion = reduceMotion,
         )
     }
     val noteCallbacks = rememberNoteCallbacks(
@@ -463,7 +469,10 @@ fun SocialHost(
                 emojis = emojis,
                 unicode = unicode,
                 recent = recent,
-                onPick = { reaction -> feedViewModel.react(note.id, reaction) },
+                onPick = { reaction ->
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    feedViewModel.react(note.id, reaction)
+                },
                 onDismiss = { pickerNoteId = null },
             )
         }
@@ -540,6 +549,7 @@ fun SocialHost(
                 name = detail.user.displayName,
                 onConfirm = {
                     followConfirmTarget = null
+                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
                     peopleViewModel.toggleFollow(id)
                 },
                 onDismiss = { followConfirmTarget = null },
@@ -793,20 +803,24 @@ private fun rememberPeopleActions(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val linkCopied = stringResource(R.string.note_link_copied)
+    val haptics = LocalHapticFeedback.current
     val confirmFollow by rememberUpdatedState(onConfirmFollow)
     val mute by rememberUpdatedState(onMute)
     val block by rememberUpdatedState(onBlock)
     val unblock by rememberUpdatedState(onUnblock)
     val report by rememberUpdatedState(onReport)
     val addToList by rememberUpdatedState(onAddToList)
-    return remember(people, feed, browser, context, clipboard) {
+    return remember(people, feed, browser, context, clipboard, haptics) {
         PeopleActions(
             toggleFollow = { detail ->
                 val state = people.uiState.value
                 when {
                     !state.signedIn -> feed.promptSignIn()
                     detail.followState(state.myUserId).asksFirst -> confirmFollow(detail)
-                    else -> people.toggleFollow(detail.id)
+                    else -> {
+                        haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                        people.toggleFollow(detail.id)
+                    }
                 }
             },
             moderate = { detail, action ->
@@ -1006,10 +1020,14 @@ private fun rememberNoteCallbacks(
     val openProfile by rememberUpdatedState(onOpenProfile)
     val isSignedIn by rememberUpdatedState(signedIn)
     val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
     val window by rememberUpdatedState(threadWindow)
     val shadowBackground by rememberUpdatedState(MaterialTheme.colorScheme.inverseSurface.toArgb())
     val shadowForeground by rememberUpdatedState(MaterialTheme.colorScheme.inverseOnSurface.toArgb())
-    return remember(feedViewModel, context, clipboard, uriHandler, view) {
+    return remember(feedViewModel, context, clipboard, uriHandler, view, haptics) {
+        fun feel(type: HapticFeedbackType) {
+            if (isSignedIn) haptics.performHapticFeedback(type)
+        }
         fun copy(label: String, text: String, message: String) {
             scope.launch {
                 clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text)))
@@ -1021,22 +1039,44 @@ private fun rememberNoteCallbacks(
             reply = { note -> if (isSignedIn) reply(note) else feedViewModel.promptSignIn() },
             quote = { note -> if (isSignedIn) quote(note) else feedViewModel.promptSignIn() },
             openProfile = { openProfile(it) },
-            renoteAs = { note, visibility -> feedViewModel.renote(note.id, visibility) },
+            renoteAs = { note, visibility ->
+                feel(HapticFeedbackType.Confirm)
+                feedViewModel.renote(note.id, visibility)
+            },
             togglePin = { note -> feedViewModel.togglePin(note.id) },
             toggleThreadMute = { note -> feedViewModel.toggleThreadMute(note.id) },
-            toggleReaction = { note, reaction -> feedViewModel.toggleReaction(note.id, reaction) },
+            toggleReaction = { note, reaction ->
+                val removing = Reactions.sameReaction(note.myReaction, reaction)
+                feel(if (removing) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
+                feedViewModel.toggleReaction(note.id, reaction)
+            },
             openReactionPicker = { note ->
                 when {
                     !isSignedIn -> feedViewModel.promptSignIn()
-                    note.acceptsOnlyLike() -> feedViewModel.reactDefault(note.id)
+                    note.acceptsOnlyLike() -> {
+                        feel(if (note.myReaction == null) HapticFeedbackType.Confirm else HapticFeedbackType.ToggleOff)
+                        feedViewModel.reactDefault(note.id)
+                    }
                     else -> openPicker(note)
                 }
             },
-            reactDefault = { feedViewModel.reactDefault(it.id) },
-            renote = { feedViewModel.renote(it.id) },
-            unrenote = { feedViewModel.unrenote(it.id) },
+            reactDefault = { note ->
+                feel(if (note.myReaction == null) HapticFeedbackType.Confirm else HapticFeedbackType.ToggleOff)
+                feedViewModel.reactDefault(note.id)
+            },
+            renote = { note ->
+                feel(HapticFeedbackType.Confirm)
+                feedViewModel.renote(note.id)
+            },
+            unrenote = { note ->
+                feel(HapticFeedbackType.ToggleOff)
+                feedViewModel.unrenote(note.id)
+            },
             checkRenoted = { feedViewModel.checkRenoted(it.id) },
-            vote = { note, choices -> feedViewModel.votePoll(note.id, choices) },
+            vote = { note, choices ->
+                feel(HapticFeedbackType.Confirm)
+                feedViewModel.votePoll(note.id, choices)
+            },
             edit = { edit(it) },
             delete = { delete(it) },
             redraft = { redraft(it) },

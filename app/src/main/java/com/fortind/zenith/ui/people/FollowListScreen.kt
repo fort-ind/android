@@ -71,6 +71,9 @@ import com.fortind.zenith.ui.scrollbar
 import com.fortind.zenith.ui.settings.ReauthorizePrompt
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialUi
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.ui.graphics.vector.ImageVector
 
 private const val LOAD_MORE_THRESHOLD = 6
 private val RowMinWidth = 340.dp
@@ -160,11 +163,16 @@ fun FollowListScreen(
             Box(modifier = Modifier.fillMaxSize()) {
                 when (list.status) {
                     UserListStatus.Idle, UserListStatus.Loading -> FeedLoading(Modifier.fillMaxWidth().padding(top = 48.dp))
-                    UserListStatus.Hidden -> ListMessage(stringResource(R.string.follows_hidden_title), stringResource(R.string.follows_hidden_body))
+                    UserListStatus.Hidden -> ListMessage(
+                        icon = Icons.Outlined.Lock,
+                        title = stringResource(R.string.follows_hidden_title),
+                        body = stringResource(R.string.follows_hidden_body),
+                    )
                     UserListStatus.NeedsPermission -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                         Box(modifier = Modifier.widthIn(max = 480.dp)) { ReauthorizePrompt() }
                     }
                     UserListStatus.Failed -> ListMessage(
+                        icon = Icons.Outlined.CloudOff,
                         title = stringResource(R.string.follows_failed_title),
                         body = stringResource(R.string.follows_failed_body),
                         action = stringResource(R.string.feed_retry),
@@ -192,10 +200,10 @@ fun FollowListScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ListMessage(title: String, body: String, action: String? = null, onAction: () -> Unit = {}) {
+private fun ListMessage(icon: ImageVector, title: String, body: String, action: String? = null, onAction: () -> Unit = {}) {
     Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
         Box(modifier = Modifier.widthIn(max = 480.dp)) {
-            StatusMessage(shape = MaterialShapes.Sunny, title = title, body = body) {
+            StatusMessage(shape = MaterialShapes.Sunny, icon = icon, title = title, body = body) {
                 if (action != null) PrimaryButton(action, onAction)
             }
         }

@@ -107,6 +107,9 @@ import com.fortind.zenith.ui.rememberReduceMotion
 import com.fortind.zenith.ui.theme.isThemeDark
 import com.fortind.zenith.ui.verticalScrollWithBar
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.ui.graphics.vector.ImageVector
 
 private enum class AccountSection(
     @param:StringRes val titleRes: Int,
@@ -408,6 +411,7 @@ private fun AccountSectionPage(
                 when (account) {
                     ProfileUiState.Guest -> AccountMessage(
                         shape = MaterialShapes.Cookie9Sided,
+                        icon = Icons.Outlined.AccountCircle,
                         titleRes = R.string.account_guest_title,
                         bodyRes = R.string.account_guest_body,
                         actionRes = R.string.account_guest_log_in,
@@ -415,6 +419,7 @@ private fun AccountSectionPage(
                     )
                     ProfileUiState.Unavailable -> AccountMessage(
                         shape = MaterialShapes.Sunny,
+                        icon = Icons.Outlined.CloudOff,
                         titleRes = R.string.account_unavailable_title,
                         bodyRes = R.string.account_unavailable_body,
                         actionRes = R.string.account_retry,
@@ -504,6 +509,7 @@ private fun AccountOverview(
 @Composable
 private fun AccountMessage(
     shape: RoundedPolygon,
+    icon: ImageVector,
     @StringRes titleRes: Int,
     @StringRes bodyRes: Int,
     @StringRes actionRes: Int,
@@ -512,6 +518,7 @@ private fun AccountMessage(
     Box(modifier = Modifier.fillMaxWidth()) {
         StatusMessage(
             shape = shape,
+            icon = icon,
             title = stringResource(titleRes),
             body = stringResource(bodyRes),
         ) {

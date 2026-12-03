@@ -78,6 +78,11 @@ import com.fortind.zenith.ui.feed.TooltipIconButton
 import com.fortind.zenith.ui.mfm.MfmContent
 import com.fortind.zenith.ui.rememberMorphingShape
 import com.fortind.zenith.ui.rememberReduceMotion
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 
 private val AvatarSize = 96.dp
 private val AvatarRing = 6.dp
@@ -204,18 +209,23 @@ private fun PersonActionButton(
     )
     val moreLabel = stringResource(R.string.person_more)
     val label = stringResource(state.labelRes())
+    val baseColors = if (state.invitesFollow) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors()
+    val elevation = if (state.invitesFollow) ButtonDefaults.buttonElevation() else ButtonDefaults.filledTonalButtonElevation()
+    val colorSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val container by animateColorAsState(baseColors.containerColor, if (reduceMotion) snap() else colorSpec, label = "follow container")
+    val content by animateColorAsState(baseColors.contentColor, if (reduceMotion) snap() else colorSpec, label = "follow content")
+    val colors = baseColors.copy(containerColor = container, contentColor = content)
     Box {
         SplitButtonLayout(
             modifier = Modifier.heightIn(min = 48.dp).testTag("person:follow"),
             leadingButton = {
-                if (state.invitesFollow) {
-                    SplitButtonDefaults.LeadingButton(onClick = { actions.toggleFollow(detail) }, enabled = !busy) {
-                        Text(label, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    }
-                } else {
-                    SplitButtonDefaults.TonalLeadingButton(onClick = { actions.toggleFollow(detail) }, enabled = !busy) {
-                        Text(label, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    }
+                SplitButtonDefaults.LeadingButton(
+                    onClick = { actions.toggleFollow(detail) },
+                    enabled = !busy,
+                    colors = colors,
+                    elevation = elevation,
+                ) {
+                    FollowLabel(label, reduceMotion)
                 }
             },
             trailingButton = {
@@ -226,17 +236,35 @@ private fun PersonActionButton(
                         modifier = Modifier.size(SplitButtonDefaults.TrailingIconSize).rotate(rotation),
                     )
                 }
-                if (state.invitesFollow) {
-                    SplitButtonDefaults.TrailingButton(checked = menuOpen, onCheckedChange = { menuOpen = it }) { icon() }
-                } else {
-                    SplitButtonDefaults.TonalTrailingButton(checked = menuOpen, onCheckedChange = { menuOpen = it }) { icon() }
-                }
+                SplitButtonDefaults.TrailingButton(
+                    checked = menuOpen,
+                    onCheckedChange = { menuOpen = it },
+                    colors = colors,
+                    elevation = elevation,
+                ) { icon() }
             },
         )
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             PersonMenuItems(user, detail, myUserId, myUserId != null, actions) { menuOpen = false }
         }
     }
+}
+
+@Composable
+private fun FollowLabel(label: String, reduceMotion: Boolean) {
+    var settled by remember { mutableStateOf(label) }
+    val alpha = remember(label) { Animatable(if (label == settled || reduceMotion) 1f else 0f) }
+    val fadeSpec = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    LaunchedEffect(label) {
+        settled = label
+        alpha.animateTo(1f, fadeSpec)
+    }
+    Text(
+        text = label,
+        modifier = (if (reduceMotion) Modifier else Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()))
+            .graphicsLayer { this.alpha = alpha.value }
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 @Composable

@@ -154,6 +154,10 @@ import com.fortind.zenith.ui.rememberReduceMotion
 import com.fortind.zenith.ui.scrollbar
 import com.fortind.zenith.ui.verticalScrollWithBar
 import kotlinx.coroutines.launch
+import com.fortind.zenith.ui.nav.AppDestination
+import com.fortind.zenith.ui.nav.OnTabReselected
+import com.fortind.zenith.ui.nav.scrollToTop
+import com.fortind.zenith.ui.nav.expand
 
 private enum class SettingsPage(
     @param:StringRes val titleRes: Int,
@@ -482,6 +486,13 @@ private fun SettingsList(
         }
     }
 
+    val listScroll = rememberScrollState()
+    val reduceMotion = rememberReduceMotion()
+    OnTabReselected(AppDestination.SETTINGS) {
+        listScroll.scrollToTop(animate = !reduceMotion)
+        scrollBehavior.state.expand(animate = !reduceMotion)
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -507,7 +518,7 @@ private fun SettingsList(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScrollWithBar(rememberScrollState())
+                    .verticalScrollWithBar(listScroll)
                     .padding(innerPadding)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

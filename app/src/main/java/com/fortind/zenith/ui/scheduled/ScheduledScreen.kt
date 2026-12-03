@@ -77,6 +77,8 @@ import com.fortind.zenith.ui.settings.ReauthorizePrompt
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialUi
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Schedule
 
 private val RowMinWidth = 360.dp
 
@@ -136,6 +138,7 @@ fun ScheduledScreen(
                 ScheduledStatus.Failed, ScheduledStatus.SignedOut -> Centered {
                     StatusMessage(
                         shape = MaterialShapes.Sunny,
+                        icon = Icons.Outlined.CloudOff,
                         title = stringResource(R.string.scheduled_failed_title),
                         body = stringResource(R.string.scheduled_failed_body),
                     ) { PrimaryButton(stringResource(R.string.feed_retry), { viewModel.refresh(quiet = false) }) }
@@ -144,6 +147,7 @@ fun ScheduledScreen(
                     Centered {
                         StatusMessage(
                             shape = MaterialShapes.Cookie9Sided,
+                            icon = Icons.Outlined.Schedule,
                             title = stringResource(R.string.scheduled_empty_title),
                             body = stringResource(R.string.scheduled_empty_body),
                         ) {}

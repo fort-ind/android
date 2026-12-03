@@ -6,6 +6,11 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.fortind.zenith.R
 import com.fortind.zenith.people.FollowListKind
@@ -14,12 +19,13 @@ import com.fortind.zenith.ui.icons.GamesIcon
 enum class AppDestination(
     @param:StringRes val labelRes: Int,
     val icon: ImageVector,
+    val selectedIcon: ImageVector,
 ) {
-    HOME(R.string.nav_home, Icons.Default.Home),
-    GAMES(R.string.nav_games, GamesIcon),
-    NOTIFICATIONS(R.string.nav_notifications, Icons.Default.Notifications),
-    PROFILE(R.string.nav_profile, Icons.Default.AccountCircle),
-    SETTINGS(R.string.nav_settings, Icons.Default.Settings),
+    HOME(R.string.nav_home, Icons.Outlined.Home, Icons.Filled.Home),
+    GAMES(R.string.nav_games, Icons.Outlined.SportsEsports, GamesIcon),
+    NOTIFICATIONS(R.string.nav_notifications, Icons.Outlined.Notifications, Icons.Filled.Notifications),
+    PROFILE(R.string.nav_profile, Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle),
+    SETTINGS(R.string.nav_settings, Icons.Outlined.Settings, Icons.Filled.Settings),
     ;
 
     val root: AppRoute

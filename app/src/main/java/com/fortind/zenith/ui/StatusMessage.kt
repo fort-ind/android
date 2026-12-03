@@ -24,11 +24,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.compose.animation.core.Animatable
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+
+private const val ENTRANCE_SCALE = 0.6f
+private const val ENTRANCE_TURN_DEGREES = -40f
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatusMessage(
     shape: RoundedPolygon,
+    icon: ImageVector,
     title: String,
     body: String,
     actions: @Composable () -> Unit,
@@ -40,12 +50,7 @@ fun StatusMessage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(120.dp)
-                .clip(shape.toShape())
-                .background(MaterialTheme.colorScheme.secondaryContainer)
-        )
+        StatusBadge(shape, icon)
         Text(
             text = title,
             style = MaterialTheme.typography.headlineMediumEmphasized,
@@ -60,6 +65,40 @@ fun StatusMessage(
         )
         Spacer(Modifier.size(8.dp))
         actions()
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun StatusBadge(shape: RoundedPolygon, icon: ImageVector) {
+    val reduceMotion = rememberReduceMotion()
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    LaunchedEffect(Unit) { progress.animateTo(1f, spec) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(120.dp)
+            .graphicsLayer {
+                val scale = ENTRANCE_SCALE + (1f - ENTRANCE_SCALE) * progress.value
+                scaleX = scale
+                scaleY = scale
+                alpha = progress.value.coerceIn(0f, 1f)
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { rotationZ = ENTRANCE_TURN_DEGREES * (1f - progress.value) }
+                .clip(shape.toShape())
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(48.dp),
+        )
     }
 }
 

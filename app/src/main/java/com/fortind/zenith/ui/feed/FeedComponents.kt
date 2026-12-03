@@ -79,6 +79,10 @@ import com.fortind.zenith.ui.Cursors
 import com.fortind.zenith.ui.PrimaryButton
 import com.fortind.zenith.ui.StatusMessage
 import com.fortind.zenith.ui.handCursor
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.automirrored.outlined.Login
 
 val FeedMaxWidth = 640.dp
 
@@ -247,7 +251,13 @@ fun FeedMessage(status: TimelineStatus, kind: TimelineKind?, onRetry: () -> Unit
     }
     Box(modifier = modifier.fillMaxWidth().padding(bottom = 32.dp), contentAlignment = Alignment.Center) {
         Box(modifier = Modifier.widthIn(max = 480.dp)) {
-            StatusMessage(shape = shape, title = stringResource(title), body = body) {
+            val icon = when (status) {
+                TimelineStatus.Failed -> Icons.Outlined.CloudOff
+                TimelineStatus.Unavailable -> Icons.Outlined.Block
+                TimelineStatus.SignInRequired -> Icons.AutoMirrored.Outlined.Login
+                else -> Icons.Outlined.Inbox
+            }
+            StatusMessage(shape = shape, icon = icon, title = stringResource(title), body = body) {
                 when (status) {
                     TimelineStatus.Failed -> PrimaryButton(stringResource(R.string.feed_retry), onRetry)
                     TimelineStatus.SignInRequired -> PrimaryButton(stringResource(R.string.feed_log_in), onLogIn)

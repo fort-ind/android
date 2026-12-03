@@ -5,7 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AppBackStacksTest {
 
     @Test
@@ -27,6 +32,22 @@ class AppBackStacksTest {
 
         assertEquals(AppDestination.HOME, stacks.tab)
         assertEquals(1, stacks.current.size)
+    }
+
+    @Test
+    fun reselectingATabAtItsRootAnnouncesItOnce() = runTest(UnconfinedTestDispatcher()) {
+        val stacks = AppBackStacks()
+        val heard = mutableListOf<AppDestination>()
+        backgroundScope.launch { stacks.reselected.collect { heard += it } }
+
+        stacks.select(AppDestination.PROFILE)
+        stacks.push(AppRoute.Thread("a"))
+        stacks.select(AppDestination.PROFILE)
+        assertEquals(emptyList<AppDestination>(), heard)
+        assertEquals(1, stacks.current.size)
+
+        stacks.select(AppDestination.PROFILE)
+        assertEquals(listOf(AppDestination.PROFILE), heard)
     }
 
     @Test

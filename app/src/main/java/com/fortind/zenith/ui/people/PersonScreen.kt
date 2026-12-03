@@ -69,7 +69,6 @@ import com.fortind.zenith.timeline.NoteListKey
 import com.fortind.zenith.timeline.UserNotesTab
 import com.fortind.zenith.ui.PrimaryButton
 import com.fortind.zenith.ui.StatusMessage
-import com.fortind.zenith.ui.feed.FeedLoading
 import com.fortind.zenith.ui.feed.FeedMaxWidth
 import com.fortind.zenith.ui.feed.TimelineList
 import com.fortind.zenith.ui.feed.TimelineListCallbacks
@@ -84,6 +83,14 @@ import com.fortind.zenith.ui.revealTopBarOnWheel
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialUi
 import com.fortind.zenith.ui.verticalScrollWithBar
+import com.fortind.zenith.ui.nav.AppDestination
+import com.fortind.zenith.ui.nav.OnTabReselected
+import com.fortind.zenith.ui.nav.scrollToTop
+import com.fortind.zenith.ui.nav.expand
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.PersonOff
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.fortind.zenith.ui.SkeletonProfile
 
 val PersonListWidth: Dp = 440.dp
 
@@ -159,6 +166,12 @@ fun PersonPage(
         TooltipIconButton(label = stringResource(R.string.person_refresh), icon = Icons.Default.Refresh, onClick = refresh)
     }
     val inCaptionBar = claimCaptionBar(navigation = navigation, title = title, actions = actions)
+    val splitHeaderScroll = rememberScrollState()
+    OnTabReselected(AppDestination.PROFILE, enabled = own != null) {
+        listState.scrollToTop(animate = !reduceMotion)
+        splitHeaderScroll.scrollToTop(animate = !reduceMotion)
+        scrollBehavior.state.expand(animate = !reduceMotion)
+    }
     Scaffold(
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
@@ -180,16 +193,18 @@ fun PersonPage(
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when {
                 user == null && status == PersonStatus.NotFound -> PersonMessage(
+                    icon = Icons.Outlined.PersonOff,
                     title = stringResource(R.string.person_not_found_title),
                     body = stringResource(R.string.person_not_found_body),
                 )
                 user == null && status == PersonStatus.Failed -> PersonMessage(
+                    icon = Icons.Outlined.CloudOff,
                     title = stringResource(R.string.person_failed_title),
                     body = stringResource(R.string.person_failed_body),
                     actionLabel = stringResource(R.string.feed_retry),
                     onAction = { ui.people.refresh(userId) },
                 )
-                user == null -> FeedLoading(Modifier.fillMaxWidth().padding(top = 48.dp))
+                user == null -> SkeletonProfile(Modifier.align(Alignment.TopCenter))
                 else -> {
                     val header = @Composable {
                         PersonHeader(
@@ -207,7 +222,7 @@ fun PersonPage(
                     when {
                         detail != null && detail.limited -> LimitedAccount(header, detail, ui.peopleActions)
                         layout == PersonLayout.Split -> Column(
-                            modifier = Modifier.fillMaxSize().verticalScrollWithBar(rememberScrollState()),
+                            modifier = Modifier.fillMaxSize().verticalScrollWithBar(splitHeaderScroll),
                         ) { header() }
                         else -> PersonNotes(
                             userId = userId,
@@ -229,6 +244,8 @@ fun PersonPostsPane(userId: String, ui: SocialUi, isOwn: Boolean) {
     val people by ui.people.uiState.collectAsStateWithLifecycle()
     val detail = people.person(userId).detail
     val listState = rememberSaveable(userId, saver = LazyListState.Saver) { LazyListState() }
+    val reduceMotion = rememberReduceMotion()
+    OnTabReselected(AppDestination.PROFILE, enabled = isOwn) { listState.scrollToTop(animate = !reduceMotion) }
     if (detail?.limited != true) {
         PersonNotes(
             userId = userId,
@@ -417,6 +434,7 @@ private fun LimitedAccount(header: @Composable () -> Unit, detail: UserDetail, a
         Box(modifier = Modifier.widthIn(max = 480.dp).padding(horizontal = 16.dp)) {
             StatusMessage(
                 shape = MaterialShapes.Slanted,
+                icon = Icons.Outlined.PersonOff,
                 title = stringResource(if (detail.isSuspended) R.string.person_suspended_title else R.string.person_moved_title),
                 body = stringResource(if (detail.isSuspended) R.string.person_suspended_body else R.string.person_moved_body),
             ) {
@@ -428,10 +446,10 @@ private fun LimitedAccount(header: @Composable () -> Unit, detail: UserDetail, a
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PersonMessage(title: String, body: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
+private fun PersonMessage(icon: ImageVector, title: String, body: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
     Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
         Box(modifier = Modifier.widthIn(max = 480.dp)) {
-            StatusMessage(shape = MaterialShapes.Cookie9Sided, title = title, body = body) {
+            StatusMessage(shape = MaterialShapes.Cookie9Sided, icon = icon, title = title, body = body) {
                 if (actionLabel != null) PrimaryButton(actionLabel, onAction)
             }
         }
@@ -454,12 +472,13 @@ fun PersonByHandlePage(
         PersonPage(userId = userId, ui = ui, onBack = onBack, onOpenList = { kind -> onOpenList(userId, kind) })
     } else if (handle in people.failedHandles) {
         PersonMessage(
+            icon = Icons.Outlined.PersonOff,
             title = stringResource(R.string.person_not_found_title),
             body = stringResource(R.string.person_not_found_body),
             actionLabel = stringResource(R.string.feed_retry),
             onAction = { ui.people.openHandle(username, host) },
         )
     } else {
-        FeedLoading(Modifier.fillMaxWidth().padding(top = 48.dp))
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { SkeletonProfile() }
     }
 }

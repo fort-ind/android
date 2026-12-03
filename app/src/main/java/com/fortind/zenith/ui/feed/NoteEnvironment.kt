@@ -77,6 +77,7 @@ class NoteEnvironment(
     val threadMuted: Set<String> = emptySet(),
     val linkPreviews: LinkPreviewSource? = null,
     val motion: SharedMotion? = null,
+    val reduceMotion: Boolean = false,
 ) {
     val animate: Boolean get() = mfm.animate
 

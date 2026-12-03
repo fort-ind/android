@@ -98,6 +98,7 @@
     <string name="search_back">Close search</string>
     <string name="search_clear">Clear search</string>
     <string name="search_loading">Loading</string>
+    <string name="loading_content">Loading</string>
     <string name="startup_restoring">Signing you in…</string>
     <string name="search_popular_hashtags">Popular hashtags</string>
     <string name="search_hashtags_retry">Couldn\'t load hashtags. Try again</string>

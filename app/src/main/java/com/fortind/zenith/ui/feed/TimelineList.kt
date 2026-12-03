@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import com.fortind.zenith.ui.SkeletonPosts
 
 private const val LOAD_MORE_THRESHOLD = 5
 private const val LOAD_NEWER_THRESHOLD = 5
@@ -196,7 +197,7 @@ fun TimelineList(
         }
         when {
             timeline.items.isEmpty() && (timeline.status == TimelineStatus.Loading || timeline.status == TimelineStatus.Idle) ->
-                item(key = "feed:loading", contentType = "loading") { FeedLoading() }
+                item(key = "feed:loading", contentType = "loading") { SkeletonPosts(rows = 5) }
             timeline.items.isEmpty() -> item(key = "feed:message", contentType = "message") {
                 FeedMessage(timeline.status, kind, current.onRetry, current.onLogIn, emptyBody = emptyBody)
             }

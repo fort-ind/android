@@ -6,6 +6,7 @@ import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
 
 internal const val DetailPaneMarker = "com.fortind.zenith.ui.nav.detailPane"
+internal const val ThreadNoteIdKey = "com.fortind.zenith.ui.nav.threadNoteId"
 
 internal class DetailCollapsedSceneStrategy<T : Any>(
     private val delegate: SceneStrategy<T>,

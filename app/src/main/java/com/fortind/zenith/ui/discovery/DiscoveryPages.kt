@@ -84,6 +84,8 @@ import com.fortind.zenith.ui.scrollbar
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialUi
 import kotlinx.coroutines.launch
+import com.fortind.zenith.ui.PullThresholdHaptic
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 
 private class PageMenuItem(@param:StringRes val label: Int, val onClick: () -> Unit)
 
@@ -165,8 +167,11 @@ private fun NoteListPage(
             )
         },
     ) { padding ->
+        val pullState = rememberPullToRefreshState()
+        PullThresholdHaptic(pullState, timeline.refreshing)
         PullToRefreshBox(
             isRefreshing = timeline.refreshing,
+            state = pullState,
             onRefresh = refresh,
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {

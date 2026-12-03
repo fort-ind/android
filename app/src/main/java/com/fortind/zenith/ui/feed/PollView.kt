@@ -50,6 +50,9 @@ import com.fortind.zenith.timeline.PollChoice
 import com.fortind.zenith.timeline.canVote
 import com.fortind.zenith.ui.relativeTime
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 
 @Composable
 fun PollView(
@@ -58,9 +61,11 @@ fun PollView(
     now: Long,
     signedIn: Boolean,
     onVote: (List<Int>) -> Unit,
+    reduceMotion: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val votable = signedIn && poll.canVote(now)
+    val openedVotable = remember(noteId) { votable }
     var picked by rememberSaveable(noteId) { mutableIntStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (votable) {
@@ -84,7 +89,9 @@ fun PollView(
             }
         } else {
             val total = poll.totalVotes
-            poll.choices.forEach { choice -> ChoiceResult(choice, total) }
+            poll.choices.forEach { choice ->
+                ChoiceResult(choice, total, growFromEmpty = openedVotable && !reduceMotion, reduceMotion = reduceMotion)
+            }
         }
         val expires = poll.expiresAtMillis
         val status = when {
@@ -139,10 +146,16 @@ private fun ChoiceOption(text: String, multiple: Boolean, selected: Boolean, onC
 }
 
 @Composable
-private fun ChoiceResult(choice: PollChoice, total: Int) {
+private fun ChoiceResult(choice: PollChoice, total: Int, growFromEmpty: Boolean, reduceMotion: Boolean) {
     val colors = MaterialTheme.colorScheme
     val fraction = if (total == 0) 0f else choice.votes.toFloat() / total
     val percent = (fraction * 100).roundToInt()
+    val bar = remember { Animatable(if (growFromEmpty) 0f else fraction) }
+    val barSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    LaunchedEffect(fraction) {
+        if (reduceMotion) bar.snapTo(fraction) else bar.animateTo(fraction, barSpec)
+    }
+    val shown = { bar.value.coerceIn(0f, 1f) }
     val fill = if (choice.isVoted) colors.primaryContainer else colors.secondaryContainer
     val onFill = if (choice.isVoted) colors.onPrimaryContainer else colors.onSecondaryContainer
     val description = stringResource(
@@ -158,14 +171,14 @@ private fun ChoiceResult(choice: PollChoice, total: Int) {
             .clip(MaterialTheme.shapes.medium)
             .background(colors.surfaceContainerHighest)
             .drawBehind {
-                val width = size.width * fraction
+                val width = size.width * shown()
                 val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
                 drawRect(color = fill, topLeft = Offset(left, 0f), size = Size(width, size.height))
             }
             .semantics { contentDescription = description },
     ) {
-        ChoiceLabel(choice, percent, ChoiceTones(colors.onSurface, colors.onSurfaceVariant, colors.primary), Modifier.clipToFill(fraction, inside = false))
-        ChoiceLabel(choice, percent, ChoiceTones(onFill, onFill, onFill), Modifier.clipToFill(fraction, inside = true).clearAndSetSemantics {})
+        ChoiceLabel(choice, percent, ChoiceTones(colors.onSurface, colors.onSurfaceVariant, colors.primary), Modifier.clipToFill(shown, inside = false))
+        ChoiceLabel(choice, percent, ChoiceTones(onFill, onFill, onFill), Modifier.clipToFill(shown, inside = true).clearAndSetSemantics {})
     }
 }
 
@@ -195,8 +208,8 @@ private fun ChoiceLabel(choice: PollChoice, percent: Int, tones: ChoiceTones, mo
     }
 }
 
-private fun Modifier.clipToFill(fraction: Float, inside: Boolean): Modifier = drawWithContent {
-    val width = size.width * fraction
+private fun Modifier.clipToFill(fraction: () -> Float, inside: Boolean): Modifier = drawWithContent {
+    val width = size.width * fraction()
     val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
     clipRect(left = left, top = 0f, right = left + width, bottom = size.height, clipOp = if (inside) ClipOp.Intersect else ClipOp.Difference) {
         this@drawWithContent.drawContent()

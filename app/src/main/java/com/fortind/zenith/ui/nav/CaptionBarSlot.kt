@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.math.roundToInt
+import androidx.compose.runtime.compositionLocalOf
 
 private val MinClaimWidth = 48.dp
 
@@ -102,6 +103,7 @@ internal class CaptionBarClaim {
 }
 
 val LocalCaptionBarSlot = staticCompositionLocalOf<CaptionBarSlot?> { null }
+val LocalCaptionClaimsActive = compositionLocalOf { true }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -115,14 +117,15 @@ fun claimCaptionBar(
     val drawable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && WindowInsets.isCaptionBarVisible
     if (slot == null || !drawable) return false
     val claim = remember { CaptionBarClaim() }
+    val active = LocalCaptionClaimsActive.current
     SideEffect {
         claim.navigation = navigation
         claim.title = title
         claim.actions = actions
         claim.pane = pane
     }
-    DisposableEffect(slot, claim) {
-        slot.add(claim)
+    DisposableEffect(slot, claim, active) {
+        if (active) slot.add(claim)
         onDispose { slot.remove(claim) }
     }
     return true

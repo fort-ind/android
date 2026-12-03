@@ -64,6 +64,8 @@ class SharedMotion {
 
     fun isThreadSource(rowId: String, noteId: String): Boolean = threadSources[noteId] == rowId
 
+    fun hasThreadSource(noteId: String): Boolean = noteId in threadSources
+
     var returnFocus: FocusRequester? = null
         private set
 
