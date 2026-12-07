@@ -90,7 +90,6 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.PaneMotionDefaults
 import androidx.compose.material3.adaptive.layout.PaneExpansionState
 import androidx.compose.material3.adaptive.layout.rememberPaneExpansionState
-import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldScope
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
@@ -211,18 +210,21 @@ fun AppShell(
 
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val sizeClass = adaptiveInfo.windowSizeClass
-    val directive = remember(adaptiveInfo) { calculatePaneScaffoldDirective(adaptiveInfo) }
-    val paneExpansion = rememberPaneExpansionState(
+    val directive = remember(adaptiveInfo) { shellPaneDirective(adaptiveInfo) }
+    val bookPosture = adaptiveInfo.isBookPosture()
+    val anchoredExpansion = rememberPaneExpansionState(
         anchors = PaneExpansionAnchors,
         initialAnchoredIndex = restoredAnchorIndex(settings.listPaneAnchor),
     )
-    LaunchedEffect(paneExpansion) {
-        snapshotFlow { anchorIndexOf(paneExpansion.currentAnchor) }
+    val hingeExpansion = rememberPaneExpansionState()
+    val paneExpansion = if (bookPosture) hingeExpansion else anchoredExpansion
+    LaunchedEffect(anchoredExpansion) {
+        snapshotFlow { anchorIndexOf(anchoredExpansion.currentAnchor) }
             .filterNotNull()
             .distinctUntilChanged()
             .collect { app.container.settingsStore.setListPaneAnchor(it) }
     }
-    val detailCollapsed = paneExpansion.currentAnchor == DetailCollapsedAnchor
+    val detailCollapsed = !bookPosture && anchoredExpansion.currentAnchor == DetailCollapsedAnchor
     val twoPane = directive.maxHorizontalPartitions > 1 && !detailCollapsed
     val hasRail = sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val hasWideRail = sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_LARGE_LOWER_BOUND)
@@ -507,8 +509,7 @@ fun AppShell(
                                     contentPadding = innerPadding,
                                     ui = ui,
                                     twoPane = twoPane,
-                                    paneExpansion = paneExpansion,
-                                    detailCollapsed = detailCollapsed,
+                                    panes = PaneSetup(directive, paneExpansion, detailCollapsed, resizable = !bookPosture),
                                     showHomeComposeButton = !composeInRail,
                                     gamesViewModel = gamesViewModel,
                                     notificationsViewModel = notificationsViewModel,
@@ -637,8 +638,7 @@ private fun AppNavDisplay(
     contentPadding: PaddingValues,
     ui: SocialUi,
     twoPane: Boolean,
-    paneExpansion: PaneExpansionState,
-    detailCollapsed: Boolean,
+    panes: PaneSetup,
     showHomeComposeButton: Boolean,
     gamesViewModel: GamesViewModel,
     notificationsViewModel: NotificationsViewModel,
@@ -696,8 +696,7 @@ private fun AppNavDisplay(
                     contentPadding = contentPadding,
                     ui = ui,
                     twoPane = twoPane,
-                    paneExpansion = paneExpansion,
-                    detailCollapsed = detailCollapsed,
+                    panes = panes,
                     showHomeComposeButton = showHomeComposeButton,
                     gamesViewModel = gamesViewModel,
                     notificationsViewModel = notificationsViewModel,
@@ -719,8 +718,7 @@ private fun TabNavDisplay(
     contentPadding: PaddingValues,
     ui: SocialUi,
     twoPane: Boolean,
-    paneExpansion: PaneExpansionState,
-    detailCollapsed: Boolean,
+    panes: PaneSetup,
     showHomeComposeButton: Boolean,
     gamesViewModel: GamesViewModel,
     notificationsViewModel: NotificationsViewModel,
@@ -761,11 +759,12 @@ private fun TabNavDisplay(
         ListDetailSceneStrategy.preferredPaneSize(width = PersonListWidth)
     val listDetailStrategy = rememberListDetailSceneStrategy<AppRoute>(
         backNavigationBehavior = BackNavigationBehavior.PopUntilContentChange,
-        paneExpansionDragHandle = { state -> PaneDragHandle(state) },
-        paneExpansionState = paneExpansion,
+        directive = panes.directive,
+        paneExpansionDragHandle = if (panes.resizable) { state -> PaneDragHandle(state) } else null,
+        paneExpansionState = panes.expansion,
     )
-    val strategy = remember(listDetailStrategy, detailCollapsed) {
-        DetailCollapsedSceneStrategy(listDetailStrategy, detailCollapsed)
+    val strategy = remember(listDetailStrategy, panes.detailCollapsed) {
+        DetailCollapsedSceneStrategy(listDetailStrategy, panes.detailCollapsed)
     }
     val tracker = remember { PaneArrivals() }
     val stack = stacks.stack(tab).toList()

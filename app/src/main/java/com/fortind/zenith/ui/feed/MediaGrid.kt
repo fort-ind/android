@@ -71,6 +71,25 @@ import com.fortind.zenith.ui.motion.SharedMotion
 import com.fortind.zenith.ui.motion.mediaSource
 import com.fortind.zenith.ui.motion.rememberSharedSpec
 import com.fortind.zenith.ui.pointerHover
+import com.fortind.zenith.window.rememberMediaWindowOpener
+import com.fortind.zenith.ui.PointerClaims
+import com.fortind.zenith.ui.LocalPointerClaims
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.WebAsset
+import androidx.compose.foundation.gestures.awaitEachGesture
 
 private const val MIN_ASPECT = 0.6f
 private const val MAX_ASPECT = 1.9f
@@ -95,9 +114,11 @@ fun MediaGrid(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks
     val gap = 4.dp
     val heroSource = remember { Any() }.takeIf { environment.animate && environment.motion != null }
     val scope = rememberCoroutineScope()
+    val canPopOut = rememberMediaWindowOpener() != null
     val tile = @Composable { index: Int, modifier: Modifier ->
         val file = shown[index]
         val focus = remember { FocusRequester() }
+        val popOutIndex = images.indexOf(file)
         MediaTile(
             file = file,
             position = index + 1,
@@ -108,6 +129,11 @@ fun MediaGrid(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks
             motion = environment.motion,
             heroSource = heroSource,
             focus = focus,
+            onOpenInWindow = if (canPopOut && popOutIndex >= 0 && !(file.isSensitive && !revealed)) {
+                { callbacks.openMediaInWindow(note, popOutIndex) }
+            } else {
+                null
+            },
             onClick = {
                 when {
                     file.isSensitive && !revealed -> revealed = true
@@ -202,9 +228,13 @@ private fun MediaTile(
     motion: SharedMotion?,
     heroSource: Any?,
     focus: FocusRequester,
+    onOpenInWindow: (() -> Unit)?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val claims = LocalPointerClaims.current
+    var menuAt by remember { mutableStateOf<DpOffset?>(null) }
+    val menuAnchor = remember { PopupAnchor() }
     var hovered by remember { mutableStateOf(false) }
     var showAlt by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
@@ -229,6 +259,24 @@ private fun MediaTile(
             .pointerHover(icon = if (file.kind == MediaKind.Image && !hidden) Cursors.ZoomIn else PointerIcon.Hand) { hovered = it }
             .focusRequester(focus)
             .mediaDragSource(context, file, enabled = !hidden)
+            .then(
+                if (onOpenInWindow != null) {
+                    Modifier
+                        .hostedPopupAnchor(menuAnchor)
+                        .mediaWindowGestures(claims, onMenu = { menuAt = it }, onMiddleClick = onOpenInWindow)
+                        .onKeyEvent { event ->
+                            val menuKey = event.key == Key.Menu || (event.isShiftPressed && event.key == Key.F10)
+                            if (event.type == KeyEventType.KeyDown && menuKey) {
+                                menuAt = DpOffset.Zero
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                } else {
+                    Modifier
+                },
+            )
             .combinedClickable(
                 interactionSource = interaction,
                 indication = ripple(),
@@ -257,6 +305,20 @@ private fun MediaTile(
         }
         if (hovered && !hidden) {
             Box(modifier = Modifier.fillMaxSize().background(colors.onSurface.copy(alpha = 0.08f)))
+        }
+        if (onOpenInWindow != null) {
+            HostedPopup(menuAnchor, menuAt != null) {
+                DropdownMenu(expanded = true, onDismissRequest = { menuAt = null }, offset = menuAt ?: DpOffset.Zero) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.media_open_in_window)) },
+                        leadingIcon = { Icon(Icons.Default.WebAsset, contentDescription = null) },
+                        onClick = {
+                            menuAt = null
+                            onOpenInWindow()
+                        },
+                    )
+                }
+            }
         }
         if (extra > 0) {
             Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
@@ -322,3 +384,25 @@ private fun SensitiveCover(file: NoteFile) {
         }
     }
 }
+
+private fun Modifier.mediaWindowGestures(claims: PointerClaims?, onMenu: (DpOffset) -> Unit, onMiddleClick: () -> Unit): Modifier =
+    pointerInput(claims) {
+        awaitEachGesture {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type != PointerEventType.Press) return@awaitEachGesture
+            val change = event.changes.first()
+            when {
+                event.buttons.isSecondaryPressed -> {
+                    claims?.claim(change.uptimeMillis)
+                    event.changes.forEach { it.consume() }
+                    onMenu(DpOffset(change.position.x.toDp(), (change.position.y - size.height).toDp()))
+                }
+                event.buttons.isTertiaryPressed -> {
+                    claims?.claim(change.uptimeMillis)
+                    event.changes.forEach { it.consume() }
+                    onMiddleClick()
+                }
+            }
+        }
+    }
+

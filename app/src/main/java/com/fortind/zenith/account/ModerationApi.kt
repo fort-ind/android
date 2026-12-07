@@ -10,6 +10,7 @@ import com.fortind.zenith.net.optWebUrlOrNull
 import com.fortind.zenith.net.parseTimestamp
 import com.fortind.zenith.net.translateAuthError
 import org.json.JSONObject
+import com.fortind.zenith.mfm.plainDisplayName
 
 enum class ModerationKind(val listPath: String, val userKey: String) {
     Mute("/api/mute/list", "mutee"),
@@ -24,7 +25,7 @@ data class ModeratedUser(
     val name: String?,
     val avatarUrl: String?,
 ) {
-    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: username
+    val displayName: String = plainDisplayName(name, username)
 
     val handle: String get() = if (host == null) "@$username@${FortInstance.HOST}" else "@$username@$host"
 }

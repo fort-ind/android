@@ -54,6 +54,14 @@ class AndroidShortcutStore(context: Context) : ShortcutStore {
         ShortcutManagerCompat.reportShortcutUsed(context, id)
     }
 
+    override fun removeConversations() {
+        val ids = ShortcutManagerCompat.getShortcuts(
+            context,
+            ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED,
+        ).map { it.id }.filter(ConversationShortcutIds::isConversation).distinct()
+        if (ids.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, ids)
+    }
+
     override fun canPin(): Boolean = ShortcutManagerCompat.isRequestPinShortcutSupported(context)
 
     override fun requestPin(target: ShortcutTarget, stamp: ShortcutStamp): Boolean =

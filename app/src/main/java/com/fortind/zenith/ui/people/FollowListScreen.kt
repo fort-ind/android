@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortind.zenith.R
+import com.fortind.zenith.ui.feed.PersonNameSentence
 import com.fortind.zenith.ui.nav.CaptionTopAppBar
 import com.fortind.zenith.mfm.MfmText
 import com.fortind.zenith.people.FollowListKind
@@ -278,8 +279,10 @@ private fun UserGrid(
 private fun RemoteListNotice(owner: UserDetail, host: String, kind: FollowListKind, ui: SocialUi) {
     val path = if (kind == FollowListKind.Following) "following" else "followers"
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(
-            text = stringResource(R.string.follows_remote_notice, owner.user.displayName),
+        PersonNameSentence(
+            template = R.string.follows_remote_notice,
+            person = owner.user,
+            environment = LocalNoteEnvironment.current,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

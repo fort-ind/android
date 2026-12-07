@@ -121,6 +121,20 @@
         </activity>
 
         <activity
+            android:name=".MediaWindowActivity"
+            android:autoRemoveFromRecents="true"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.Zenith">
+            <layout
+                android:defaultWidth="960dp"
+                android:defaultHeight="720dp"
+                android:gravity="center"
+                android:minWidth="320dp"
+                android:minHeight="320dp" />
+        </activity>
+
+        <activity
             android:name=".ComposerWindowActivity"
             android:autoRemoveFromRecents="true"
             android:exported="false"

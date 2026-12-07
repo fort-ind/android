@@ -26,16 +26,19 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.fortind.zenith.R
+import com.fortind.zenith.ui.feed.PersonNameSentence
+import com.fortind.zenith.ui.feed.NoteEnvironment
+import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.account.reportTextLimit
 import com.fortind.zenith.people.FollowState
 import com.fortind.zenith.ui.rememberInitialFocus
 
 @Composable
-fun ConfirmFollowChangeDialog(state: FollowState, name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmFollowChangeDialog(state: FollowState, person: NoteUser, environment: NoteEnvironment, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val requested = state == FollowState.Requested
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (requested) R.string.person_withdraw_title else R.string.person_unfollow_title, name)) },
+        title = { PersonNameSentence(if (requested) R.string.person_withdraw_title else R.string.person_unfollow_title, person, environment) },
         text = { Text(stringResource(if (requested) R.string.person_withdraw_body else R.string.person_unfollow_body)) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
@@ -47,10 +50,10 @@ fun ConfirmFollowChangeDialog(state: FollowState, name: String, onConfirm: () ->
 }
 
 @Composable
-fun ConfirmUnblockDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmUnblockDialog(person: NoteUser, environment: NoteEnvironment, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.person_unblock_title, name)) },
+        title = { PersonNameSentence(R.string.person_unblock_title, person, environment) },
         text = { Text(stringResource(R.string.person_unblock_body)) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.person_unblock_confirm)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.note_dialog_cancel)) } },
@@ -58,14 +61,14 @@ fun ConfirmUnblockDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> U
 }
 
 @Composable
-fun ReportDialog(name: String, prefix: String, onSend: (String) -> Unit, onDismiss: () -> Unit) {
+fun ReportDialog(person: NoteUser, environment: NoteEnvironment, prefix: String, onSend: (String) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val limit = reportTextLimit(prefix)
     val used = text.codePointCount(0, text.length)
     val canSend = text.isNotBlank() && used <= limit
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.report_title, name)) },
+        title = { PersonNameSentence(R.string.report_title, person, environment) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(

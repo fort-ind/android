@@ -111,7 +111,7 @@ fun rememberSearchInput(
     val scope = rememberCoroutineScope()
     return remember(state, text, signedIn, actions) {
         @Composable {
-            val close = { scope.launch { state.animateToCollapsed() } }
+            val close: () -> Unit = { scope.launch { state.animateToCollapsed() } }
             SearchBarDefaults.InputField(
                 textFieldState = text,
                 searchBarState = state,
@@ -184,7 +184,7 @@ fun CollapsedSearchField(state: SearchBarState, modifier: Modifier = Modifier, c
     val height = if (compact) CompactSearchFieldHeight else SearchBarDefaults.InputFieldHeight
     val padding = if (compact) 12.dp else 16.dp
     val label = stringResource(R.string.search_placeholder)
-    val expand = { scope.launch { state.animateToExpanded() } }
+    val expand: () -> Unit = { scope.launch { state.animateToExpanded() } }
     Surface(
         onClick = { expand() },
         color = Color.Transparent,

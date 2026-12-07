@@ -16,8 +16,11 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
@@ -98,6 +101,7 @@ private val TimelineOptions = listOf(
 
 private val AllLabelsWidth = 520.dp
 private val IconOnlyButtonWidth = 48.dp
+private val LabelledButtonChrome = 8.dp + 24.dp + ToggleButtonDefaults.IconSpacing + 8.dp
 
 @Composable
 fun TimelineSwitcher(
@@ -113,6 +117,14 @@ fun TimelineSwitcher(
         val allLabels = maxWidth >= AllLabelsWidth
         val equalWidth = (maxWidth - gaps) / options.size
         val selectedWidth = maxWidth - gaps - IconOnlyButtonWidth * (options.size - 1)
+        val measurer = rememberTextMeasurer()
+        val labelStyle = MaterialTheme.typography.labelLarge
+        val density = LocalDensity.current
+        val selectedLabel = stringResource(options.first { it.kind == selected }.labelRes)
+        val selectedLabelFits = remember(selectedLabel, labelStyle, density, selectedWidth) {
+            val text = with(density) { measurer.measure(selectedLabel, labelStyle).size.width.toDp() }
+            selectedWidth >= LabelledButtonChrome + text
+        }
         Row(
             modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -120,7 +132,7 @@ fun TimelineSwitcher(
             options.forEachIndexed { index, option ->
                 val checked = option.kind == selected
                 val label = stringResource(option.labelRes)
-                val showLabel = allLabels || checked
+                val showLabel = allLabels || (checked && selectedLabelFits)
                 val width by animateDpAsState(
                     targetValue = when {
                         allLabels -> equalWidth

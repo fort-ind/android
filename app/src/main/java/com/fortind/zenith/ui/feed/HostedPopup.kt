@@ -14,6 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
@@ -72,6 +75,12 @@ class HostedPopups {
         val rect = layer.localBoundingBoxOf(target, clipBounds = false)
         return IntRect(rect.left.roundToInt(), rect.top.roundToInt(), rect.right.roundToInt(), rect.bottom.roundToInt())
     }
+}
+
+internal fun PopupAnchor.windowRectOf(local: IntRect): Rect? {
+    val target = coordinates?.takeIf { it.isAttached } ?: return null
+    val topLeft = target.localToWindow(Offset(local.left.toFloat(), local.top.toFloat()))
+    return Rect(topLeft, Size(local.width.toFloat(), local.height.toFloat()))
 }
 
 fun Modifier.hostedPopupAnchor(anchor: PopupAnchor): Modifier = onPlaced {

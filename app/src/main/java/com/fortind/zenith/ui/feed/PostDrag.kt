@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
 import com.fortind.zenith.timeline.Note
+import com.fortind.zenith.ui.PointerClaims
 import com.fortind.zenith.ui.media.AppDrag
 import kotlin.math.ceil
 
@@ -130,15 +131,16 @@ private class MousePostDragNode(var note: Note, var callbacks: NoteCallbacks) : 
     }
 }
 
-fun Modifier.middleClickOpens(note: Note, callbacks: NoteCallbacks, enabled: Boolean = true): Modifier =
-    if (enabled) this then MiddleClickElement(note, callbacks) else this
+fun Modifier.middleClickOpens(note: Note, callbacks: NoteCallbacks, enabled: Boolean = true, claims: PointerClaims? = null): Modifier =
+    if (enabled) this then MiddleClickElement(note, callbacks, claims) else this
 
-private class MiddleClickElement(val note: Note, val callbacks: NoteCallbacks) : ModifierNodeElement<MiddleClickNode>() {
-    override fun create() = MiddleClickNode(note, callbacks)
+private class MiddleClickElement(val note: Note, val callbacks: NoteCallbacks, val claims: PointerClaims?) : ModifierNodeElement<MiddleClickNode>() {
+    override fun create() = MiddleClickNode(note, callbacks, claims)
 
     override fun update(node: MiddleClickNode) {
         node.note = note
         node.callbacks = callbacks
+        node.claims = claims
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -146,18 +148,32 @@ private class MiddleClickElement(val note: Note, val callbacks: NoteCallbacks) :
         properties["noteId"] = note.id
     }
 
-    override fun equals(other: Any?): Boolean = other is MiddleClickElement && other.note.id == note.id && other.callbacks === callbacks
+    override fun equals(other: Any?): Boolean =
+        other is MiddleClickElement && other.note.id == note.id && other.callbacks === callbacks && other.claims === claims
 
-    override fun hashCode(): Int = note.id.hashCode() * 31 + System.identityHashCode(callbacks)
+    override fun hashCode(): Int = (note.id.hashCode() * 31 + System.identityHashCode(callbacks)) * 31 + System.identityHashCode(claims)
 }
 
-private class MiddleClickNode(var note: Note, var callbacks: NoteCallbacks) : Modifier.Node(), PointerInputModifierNode {
+private class MiddleClickNode(var note: Note, var callbacks: NoteCallbacks, var claims: PointerClaims?) : Modifier.Node(), PointerInputModifierNode {
+    private var pendingUptime: Long? = null
+
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-        if (pass != PointerEventPass.Initial || pointerEvent.type != PointerEventType.Press) return
-        if (!pointerEvent.buttons.isTertiaryPressed) return
-        pointerEvent.changes.forEach { it.consume() }
-        callbacks.openInWindow(note)
+        if (pointerEvent.type != PointerEventType.Press) return
+        when (pass) {
+            PointerEventPass.Initial -> if (pointerEvent.buttons.isTertiaryPressed) {
+                pointerEvent.changes.forEach { it.consume() }
+                pendingUptime = pointerEvent.changes.first().uptimeMillis
+            }
+            PointerEventPass.Final -> {
+                val uptime = pendingUptime ?: return
+                pendingUptime = null
+                if (claims?.isClaimed(uptime) != true) callbacks.openInWindow(note)
+            }
+            else -> Unit
+        }
     }
 
-    override fun onCancelPointerInput() = Unit
+    override fun onCancelPointerInput() {
+        pendingUptime = null
+    }
 }

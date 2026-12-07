@@ -6,6 +6,7 @@ import com.fortind.zenith.net.optWebUrlOrNull
 import com.fortind.zenith.net.parseTimestamp
 import org.json.JSONArray
 import org.json.JSONObject
+import com.fortind.zenith.mfm.plainDisplayName
 
 enum class NotificationType(val apiName: String) {
     Mention("mention"),
@@ -43,7 +44,7 @@ data class NotificationActor(
     val name: String?,
     val avatarUrl: String?,
 ) {
-    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: username
+    val displayName: String = plainDisplayName(name, username)
 
     val handle: String get() = if (host == null) "@$username" else "@$username@$host"
 

@@ -36,7 +36,7 @@ fun planShortcuts(
     stamp: ShortcutStamp,
     games: Map<String, Game>?,
 ): ShortcutChanges {
-    val dynamic = published.filter { it.dynamic }.sortedBy { it.rank }
+    val dynamic = published.filter { it.dynamic && !ConversationShortcutIds.isConversation(it.id) }.sortedBy { it.rank }
     val dynamicCurrent = dynamic.map { it.id } == wanted.map { it.id } && dynamic.all { it.stamp == stamp.value }
     val iconsMayBeLost = dynamic.isEmpty()
     val republished = if (dynamicCurrent) emptySet() else wanted.map { it.id }.toSet()

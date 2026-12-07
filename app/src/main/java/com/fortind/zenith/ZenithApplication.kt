@@ -113,6 +113,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import com.fortind.zenith.window.RearDisplay
 
 class AppContainer(application: Application) {
     private val http = FortHttp()
@@ -202,6 +203,7 @@ class AppContainer(application: Application) {
         environment = currentAppEnvironment(),
     )
 
+    val rearDisplay = RearDisplay()
     val launcherShortcuts = LauncherShortcuts(
         store = AndroidShortcutStore(application),
         sessions = sessionService.state,

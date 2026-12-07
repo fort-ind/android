@@ -61,7 +61,7 @@ class NoteParsingTest {
 
         assertNull(author.host)
         assertEquals("@alice", author.handle)
-        assertEquals("Alice :wave:", author.displayName)
+        assertEquals("Alice", author.displayName)
         assertEquals(MfmEmojiCode("wave"), author.nameMfm.last())
         assertEquals("https://remote/wave.png", author.emojis["wave"])
         assertTrue(author.isBot)

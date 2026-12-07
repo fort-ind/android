@@ -50,6 +50,22 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.window.core.layout.WindowSizeClass
+import kotlin.math.roundToInt
 import com.fortind.zenith.R
 import com.fortind.zenith.emoji.CustomEmoji
 import com.fortind.zenith.emoji.EmojiIndex
@@ -74,9 +90,8 @@ private sealed interface PickerEntry {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReactionPickerSheet(
+fun ReactionPicker(
     note: Note,
     environment: NoteEnvironment,
     emojis: EmojiIndex?,
@@ -84,8 +99,95 @@ fun ReactionPickerSheet(
     recent: List<String>,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
+    anchor: Rect?,
 ) {
+    val wide = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val content: @Composable (Modifier) -> Unit = { modifier ->
+        ReactionPickerContent(note, environment, emojis, unicode, recent, onPick, onDismiss, modifier)
+    }
+    if (wide) {
+        ReactionPickerPopup(anchor, onDismiss, content)
+    } else {
+        ReactionPickerSheet(onDismiss, content)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReactionPickerSheet(onDismiss: () -> Unit, content: @Composable (Modifier) -> Unit) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        sheetMaxWidth = 640.dp,
+    ) {
+        content(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 16.dp))
+    }
+}
+
+@Composable
+private fun ReactionPickerPopup(anchor: Rect?, onDismiss: () -> Unit, content: @Composable (Modifier) -> Unit) {
+    val density = LocalDensity.current
+    val keyboard = WindowInsets.ime.getBottom(density)
+    val windowHeight = with(density) { (LocalWindowInfo.current.containerSize.height - keyboard).toDp() }
+    val height = minOf(PopupPickerHeight, windowHeight - PopupPickerMargin * 2).coerceAtLeast(PopupPickerMinHeight)
+    val margin = with(density) { PopupPickerMargin.roundToPx() }
+    val provider = remember(anchor, margin, keyboard) { AnchoredPickerPosition(anchor, margin, keyboard) }
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shadowElevation = 6.dp,
+            modifier = Modifier.size(PopupPickerWidth, height),
+        ) {
+            content(Modifier.fillMaxSize().padding(start = PopupPickerInset, end = PopupPickerInset, top = 20.dp))
+        }
+    }
+}
+
+internal class AnchoredPickerPosition(private val anchor: Rect?, private val margin: Int, private val keyboard: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
+        pickerPosition(anchor, margin, IntSize(windowSize.width, windowSize.height - keyboard), popupContentSize)
+}
+
+internal fun pickerPosition(anchor: Rect?, margin: Int, usable: IntSize, popup: IntSize): IntOffset {
+    val maxX = maxOf(margin, usable.width - popup.width - margin)
+    val maxY = maxOf(margin, usable.height - popup.height - margin)
+    if (anchor == null) {
+        return IntOffset(((usable.width - popup.width) / 2).coerceIn(margin, maxX), ((usable.height - popup.height) / 2).coerceIn(margin, maxY))
+    }
+    val x = (anchor.center.x - popup.width / 2f).roundToInt().coerceIn(margin, maxX)
+    val below = anchor.bottom.roundToInt() + margin
+    val above = anchor.top.roundToInt() - margin - popup.height
+    val y = when {
+        below + popup.height <= usable.height - margin -> below
+        above >= margin -> above
+        else -> maxY
+    }
+    return IntOffset(x, y)
+}
+
+private val PopupPickerWidth = 360.dp
+private val PopupPickerHeight = 440.dp
+private val PopupPickerMargin = 8.dp
+private val PopupPickerMinHeight = 200.dp
+private val PopupPickerInset = 14.dp
+
+@Composable
+private fun ReactionPickerContent(
+    note: Note,
+    environment: NoteEnvironment,
+    emojis: EmojiIndex?,
+    unicode: List<UnicodeEmojiGroup>,
+    recent: List<String>,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     val allowSensitive = note.acceptsSensitiveReactions()
     val custom = remember(emojis, allowSensitive) {
@@ -110,86 +212,77 @@ fun ReactionPickerSheet(
         onDismiss()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = 640.dp,
+    Column(
+        modifier = modifier
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                    onDismiss()
+                    true
+                } else {
+                    false
+                }
+            },
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
+        Text(
+            stringResource(R.string.picker_title),
+            style = MaterialTheme.typography.titleLargeEmphasized,
+            modifier = Modifier.semantics { heading() },
+        )
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            placeholder = { Text(stringResource(R.string.picker_search)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { results.firstOrNull()?.let { pick(it.reaction) } }),
+            shape = MaterialTheme.shapes.extraLarge,
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-                .padding(horizontal = 16.dp)
+                .focusRequester(focusRequester)
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                        onDismiss()
+                    if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                        results.firstOrNull()?.let { pick(it.reaction) }
                         true
                     } else {
                         false
                     }
                 },
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        )
+        val gridState = rememberLazyGridState()
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(52.dp),
+            state = gridState,
+            modifier = Modifier.weight(1f).scrollbar(gridState),
         ) {
-            Text(
-                stringResource(R.string.picker_title),
-                style = MaterialTheme.typography.titleLargeEmphasized,
-                modifier = Modifier.semantics { heading() },
-            )
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                placeholder = { Text(stringResource(R.string.picker_search)) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { results.firstOrNull()?.let { pick(it.reaction) } }),
-                shape = MaterialTheme.shapes.extraLarge,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester)
-                    .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
-                            results.firstOrNull()?.let { pick(it.reaction) }
-                            true
-                        } else {
-                            false
-                        }
-                    },
-            )
-            val gridState = rememberLazyGridState()
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(52.dp),
-                state = gridState,
-                modifier = Modifier.weight(1f).scrollbar(gridState),
-            ) {
-                if (query.isNotBlank()) {
-                    if (results.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                            Text(
-                                stringResource(R.string.picker_no_results),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 24.dp),
-                            )
-                        }
+            if (query.isNotBlank()) {
+                if (results.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                        Text(
+                            stringResource(R.string.picker_no_results),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp),
+                        )
                     }
-                    entries("results", results, environment, pick)
-                    return@LazyVerticalGrid
                 }
-                if (recent.isNotEmpty()) {
-                    header("recent", recentLabel)
-                    entries("recent", recent.map { reaction -> recentEntry(reaction, emojis) }, environment, pick)
-                }
-                emojis?.categories?.forEach { (category, list) ->
-                    val visible = list.filter { it.name in customNames }
-                    if (visible.isEmpty()) return@forEach
-                    header("custom:$category", category ?: otherLabel)
-                    entries("custom:$category", visible.map { PickerEntry.Custom(it) }, environment, pick)
-                }
-                unicode.forEach { group ->
-                    header("unicode:${group.name}", group.name)
-                    entries("unicode:${group.name}", group.emoji.map { PickerEntry.Unicode(it.emoji, it.name) }, environment, pick)
-                }
+                entries("results", results, environment, pick)
+                return@LazyVerticalGrid
+            }
+            if (recent.isNotEmpty()) {
+                header("recent", recentLabel)
+                entries("recent", recent.map { reaction -> recentEntry(reaction, emojis) }, environment, pick)
+            }
+            emojis?.categories?.forEach { (category, list) ->
+                val visible = list.filter { it.name in customNames }
+                if (visible.isEmpty()) return@forEach
+                header("custom:$category", category ?: otherLabel)
+                entries("custom:$category", visible.map { PickerEntry.Custom(it) }, environment, pick)
+            }
+            unicode.forEach { group ->
+                header("unicode:${group.name}", group.name)
+                entries("unicode:${group.name}", group.emoji.map { PickerEntry.Unicode(it.emoji, it.name) }, environment, pick)
             }
         }
     }

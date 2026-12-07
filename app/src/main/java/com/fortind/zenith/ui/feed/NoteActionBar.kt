@@ -220,7 +220,8 @@ fun NoteActionBar(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
     val renoted = note.id in environment.renoted
     val renoteEnabled = note.canRenote(environment.myUserId) || !signedIn
     var overlay by remember { mutableStateOf<BarOverlay?>(null) }
-    val actions = remember(note, callbacks, signedIn, haptics) {
+    val anchor = remember { PopupAnchor() }
+    val actions = remember(note, callbacks, signedIn, haptics, anchor) {
         BarActions(
             onCell = { cell, rect ->
                 overlay = null
@@ -232,7 +233,7 @@ fun NoteActionBar(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
                         callbacks.checkRenoted(note)
                         overlay = BarOverlay(cell, rect, tip = false)
                     }
-                    REACT -> callbacks.openReactionPicker(note)
+                    REACT -> anchor.windowRectOf(rect)?.let { callbacks.openReactionPickerAt(note, it) } ?: callbacks.openReactionPicker(note)
                     MORE -> overlay = BarOverlay(cell, rect, tip = false)
                 }
             },
@@ -249,7 +250,6 @@ fun NoteActionBar(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
         )
     }
     val density = LocalDensity.current
-    val anchor = remember { PopupAnchor() }
     Box(
         Modifier.fillMaxWidth().then(
             ActionBarElement(

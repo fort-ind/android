@@ -83,6 +83,7 @@ class LauncherShortcuts(
 
     private suspend fun sync(signedIn: Boolean, icon: AppIcon) = mutex.withLock {
         try {
+            if (!signedIn) store.removeConversations()
             val stamp = stamp(icon)
             val published = store.published()
             val games = if (needsGameCatalog(published)) loadGames() else null

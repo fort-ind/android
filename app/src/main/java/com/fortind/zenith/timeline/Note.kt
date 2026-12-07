@@ -13,6 +13,7 @@ import com.fortind.zenith.net.parseTimestamp
 import com.fortind.zenith.net.strings
 import org.json.JSONArray
 import org.json.JSONObject
+import com.fortind.zenith.mfm.plainDisplayName
 
 enum class Visibility(val apiName: String) {
     Public("public"),
@@ -54,7 +55,7 @@ data class NoteUser(
     val isCat: Boolean,
     val instance: InstanceTicker?,
 ) {
-    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: username
+    val displayName: String = plainDisplayName(name, username)
 
     val handle: String get() = if (host == null) "@$username" else "@$username@$host"
 

@@ -55,6 +55,9 @@ import com.fortind.zenith.ui.social.SocialUi
 import com.fortind.zenith.ui.verticalScrollWithBar
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.window.core.layout.WindowSizeClass
+import androidx.compose.material3.AlertDialog
 
 @Composable
 fun ProfileScreen(
@@ -200,9 +203,39 @@ private fun RetryButton(refreshing: Boolean, onRetry: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogoutConfirmationSheet(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val wide = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    if (wide) LogoutConfirmationDialog(onConfirm, onDismiss) else LogoutConfirmationBottomSheet(onConfirm, onDismiss)
+}
+
+@Composable
+private fun LogoutConfirmationDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.profile_logout_confirm_title)) },
+        text = { Text(stringResource(R.string.profile_logout_confirm_body)) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) {
+                Text(stringResource(R.string.profile_log_out))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.profile_logout_stay)) }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LogoutConfirmationBottomSheet(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(

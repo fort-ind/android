@@ -192,6 +192,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fortind.zenith.window.RearDisplayState
+import com.fortind.zenith.ZenithApplication
 
 @Composable
 fun CameraCaptureOverlay(
@@ -257,6 +260,11 @@ fun CameraCaptureOverlay(
     var rootHeight by remember { mutableIntStateOf(0) }
     var panelWasOpen by remember { mutableStateOf(false) }
     val activity = LocalActivity.current
+    val rearDisplay = remember(context) { (context.applicationContext as ZenithApplication).container.rearDisplay }
+    val rearState by rearDisplay.state.collectAsStateWithLifecycle(RearDisplayState.Unsupported)
+    DisposableEffect(rearDisplay, activity) {
+        onDispose { if (activity?.isChangingConfigurations != true) rearDisplay.stop() }
+    }
     var audioGranted by remember { mutableStateOf(hasPermission(context, Manifest.permission.RECORD_AUDIO)) }
     var audioBlocked by rememberSaveable { mutableStateOf(false) }
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -768,6 +776,16 @@ fun CameraCaptureOverlay(
                     }
                 }
             }
+            val rearActive = rearState == RearDisplayState.Active
+            val backCamera = cameras.getOrNull(cameraIndex)?.facing == CameraFacing.Back
+            if (activity != null && (rearActive || (rearState == RearDisplayState.Available && backCamera && recording == null))) {
+                CameraToggleIcon(
+                    label = stringResource(if (rearActive) R.string.camera_rear_display_stop else R.string.camera_rear_display),
+                    icon = Icons.Default.CameraRear,
+                    checked = rearActive,
+                    onCheckedChange = { scope.launch { rearDisplay.toggle(activity) } },
+                )
+            }
             CameraToggleIcon(
                 label = stringResource(R.string.camera_settings),
                 icon = Icons.Default.Settings,
@@ -908,7 +926,7 @@ fun CameraCaptureOverlay(
                 effectStrength = if (!videoMode && strengthAvailable && extensionStrength != null) {
                     SliderSetting(R.string.camera_effect_strength, extensionStrength, 0..MAX_EXTENSION_STRENGTH) { value ->
                         val bound = camera ?: return@SliderSetting
-                        runCatching { extensionsManager?.getCameraExtensionsControl(bound.cameraControl)?.setExtensionStrength(value) }
+                        val _ = runCatching { extensionsManager?.getCameraExtensionsControl(bound.cameraControl)?.setExtensionStrength(value) }
                     }
                 } else {
                     null

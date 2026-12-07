@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.WebAsset
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Print
@@ -144,6 +145,7 @@ fun ImageViewer(
     visibility: AnimatedVisibilityScope,
     onDismiss: () -> Unit,
     onOpenOriginal: (String) -> Unit,
+    onPopOut: ((Int) -> Unit)? = null,
 ) {
     if (files.isEmpty()) return
     val pagerState = rememberPagerState(initialPage = initialIndex.coerceIn(0, files.lastIndex)) { files.size }
@@ -315,6 +317,9 @@ fun ImageViewer(
             ) {
                 ViewerButton(stringResource(R.string.viewer_close), Icons.Default.Close, dismiss)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onPopOut != null) {
+                        ViewerButton(stringResource(R.string.viewer_open_in_window), Icons.Default.WebAsset) { onPopOut(pagerState.currentPage) }
+                    }
                     ViewerButton(stringResource(R.string.viewer_save), Icons.Default.Download) { save(current) }
                     if (printable) ViewerButton(stringResource(R.string.viewer_print), Icons.Default.Print) { print(current) }
                     if (fullscreen.canToggle) {

@@ -109,13 +109,15 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import com.fortind.zenith.ui.feed.MuteDurationDialog
 import com.fortind.zenith.ui.feed.NoteCallbacks
 import com.fortind.zenith.ui.feed.NoteEnvironment
-import com.fortind.zenith.ui.feed.ReactionPickerSheet
+import com.fortind.zenith.ui.feed.ReactionPicker
+import com.fortind.zenith.window.rememberMediaWindowOpener
 import com.fortind.zenith.ui.media.FeedPlayback
 import com.fortind.zenith.ui.media.PictureInPictureVideo
 import com.fortind.zenith.ui.mfm.rememberMfmEnvironment
@@ -205,6 +207,8 @@ fun SocialHost(
     val haptics = LocalHapticFeedback.current
 
     var pickerNoteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickerAnchor by remember { mutableStateOf<Rect?>(null) }
+    val mediaWindowOpener = rememberMediaWindowOpener()
     var viewerNoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewerIndex by rememberSaveable { mutableIntStateOf(0) }
     var deleteTarget by rememberSaveable { mutableStateOf<String?>(null) }
@@ -293,13 +297,20 @@ fun SocialHost(
         snackbarHostState = snackbarHostState,
         signedIn = feed.signedIn,
         onOpenThread = onOpenThread,
-        onOpenPicker = { note ->
+        onOpenPicker = { note, at ->
+            pickerAnchor = at
             pickerNoteId = note.id
             feedViewModel.loadUnicodeEmoji()
         },
         onOpenMedia = { note, index ->
             viewerNoteId = note.id
             viewerIndex = index
+        },
+        onOpenMediaInWindow = { note, index ->
+            mediaWindowOpener?.invoke(note.id, index) ?: run {
+                viewerNoteId = note.id
+                viewerIndex = index
+            }
         },
         onReply = { note -> composerViewModel.open(ComposerTarget.Reply(note.id), note) },
         onQuote = { note -> composerViewModel.open(ComposerTarget.Quote(note.id), note) },
@@ -439,6 +450,12 @@ fun SocialHost(
                         visibility = this,
                         onDismiss = closeViewer,
                         onOpenOriginal = uriHandler::openUri,
+                        onPopOut = mediaWindowOpener?.let { open ->
+                            { index: Int ->
+                                closeViewer()
+                                open(request.noteId, index)
+                            }
+                        },
                     )
                 }
             }
@@ -447,7 +464,7 @@ fun SocialHost(
     }
 
     addToListTarget?.let { user ->
-        AddToListSheet(user = user, collections = collectionsViewModel, onDismiss = { addToListTarget = null })
+        AddToListSheet(user = user, environment = environment, collections = collectionsViewModel, onDismiss = { addToListTarget = null })
     }
 
     ComposerHost(
@@ -463,7 +480,7 @@ fun SocialHost(
         if (note == null) {
             pickerNoteId = null
         } else {
-            ReactionPickerSheet(
+            ReactionPicker(
                 note = note,
                 environment = environment,
                 emojis = emojis,
@@ -474,6 +491,7 @@ fun SocialHost(
                     feedViewModel.react(note.id, reaction)
                 },
                 onDismiss = { pickerNoteId = null },
+                anchor = pickerAnchor,
             )
         }
     }
@@ -515,7 +533,8 @@ fun SocialHost(
             muteTarget = null
         } else {
             MuteDurationDialog(
-                name = author.displayName,
+                person = author,
+                environment = environment,
                 onSelect = { duration ->
                     muteTarget = null
                     feedViewModel.muteAuthor(id, duration.millis)
@@ -530,7 +549,8 @@ fun SocialHost(
             blockTarget = null
         } else {
             ConfirmBlockDialog(
-                name = author.displayName,
+                person = author,
+                environment = environment,
                 onConfirm = {
                     blockTarget = null
                     feedViewModel.blockAuthor(id)
@@ -546,7 +566,8 @@ fun SocialHost(
         } else {
             ConfirmFollowChangeDialog(
                 state = detail.followState(people.myUserId),
-                name = detail.user.displayName,
+                person = detail.user,
+                environment = environment,
                 onConfirm = {
                     followConfirmTarget = null
                     haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
@@ -562,7 +583,8 @@ fun SocialHost(
             personMuteTarget = null
         } else {
             MuteDurationDialog(
-                name = detail.user.displayName,
+                person = detail.user,
+                environment = environment,
                 onSelect = { duration ->
                     personMuteTarget = null
                     peopleViewModel.moderate(id, ModerationAction.Mute, duration.millis)
@@ -577,7 +599,8 @@ fun SocialHost(
             personBlockTarget = null
         } else {
             ConfirmBlockDialog(
-                name = detail.user.displayName,
+                person = detail.user,
+                environment = environment,
                 onConfirm = {
                     personBlockTarget = null
                     peopleViewModel.moderate(id, ModerationAction.Block)
@@ -592,7 +615,8 @@ fun SocialHost(
             personUnblockTarget = null
         } else {
             ConfirmUnblockDialog(
-                name = detail.user.displayName,
+                person = detail.user,
+                environment = environment,
                 onConfirm = {
                     personUnblockTarget = null
                     peopleViewModel.moderate(id, ModerationAction.Unblock)
@@ -607,7 +631,8 @@ fun SocialHost(
             reportUserTarget = null
         } else {
             ReportDialog(
-                name = detail.user.displayName,
+                person = detail.user,
+                environment = environment,
                 prefix = "",
                 onSend = { text ->
                     reportUserTarget = null
@@ -624,7 +649,8 @@ fun SocialHost(
         } else {
             val prefix = remember(note.id) { reportNotePrefix(note.webUrl, note.remoteUrl) }
             ReportDialog(
-                name = note.user.displayName,
+                person = note.user,
+                environment = environment,
                 prefix = prefix,
                 onSend = { text ->
                     reportNoteTarget = null
@@ -988,8 +1014,9 @@ private fun rememberNoteCallbacks(
     snackbarHostState: SnackbarHostState,
     signedIn: Boolean,
     onOpenThread: (Note) -> Unit,
-    onOpenPicker: (Note) -> Unit,
+    onOpenPicker: (Note, Rect?) -> Unit,
     onOpenMedia: (Note, Int) -> Unit,
+    onOpenMediaInWindow: (Note, Int) -> Unit,
     onReply: (Note) -> Unit,
     onQuote: (Note) -> Unit,
     onEdit: (Note) -> Unit,
@@ -1009,6 +1036,7 @@ private fun rememberNoteCallbacks(
     val openThread by rememberUpdatedState(onOpenThread)
     val openPicker by rememberUpdatedState(onOpenPicker)
     val openMedia by rememberUpdatedState(onOpenMedia)
+    val openMediaInWindow by rememberUpdatedState(onOpenMediaInWindow)
     val reply by rememberUpdatedState(onReply)
     val quote by rememberUpdatedState(onQuote)
     val edit by rememberUpdatedState(onEdit)
@@ -1034,6 +1062,16 @@ private fun rememberNoteCallbacks(
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) snackbarHostState.showSnackbar(message)
             }
         }
+        fun pickReaction(note: Note, at: Rect?) {
+            when {
+                !isSignedIn -> feedViewModel.promptSignIn()
+                note.acceptsOnlyLike() -> {
+                    feel(if (note.myReaction == null) HapticFeedbackType.Confirm else HapticFeedbackType.ToggleOff)
+                    feedViewModel.reactDefault(note.id)
+                }
+                else -> openPicker(note, at)
+            }
+        }
         NoteCallbacks(
             openThread = { openThread(it) },
             reply = { note -> if (isSignedIn) reply(note) else feedViewModel.promptSignIn() },
@@ -1050,16 +1088,8 @@ private fun rememberNoteCallbacks(
                 feel(if (removing) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
                 feedViewModel.toggleReaction(note.id, reaction)
             },
-            openReactionPicker = { note ->
-                when {
-                    !isSignedIn -> feedViewModel.promptSignIn()
-                    note.acceptsOnlyLike() -> {
-                        feel(if (note.myReaction == null) HapticFeedbackType.Confirm else HapticFeedbackType.ToggleOff)
-                        feedViewModel.reactDefault(note.id)
-                    }
-                    else -> openPicker(note)
-                }
-            },
+            openReactionPicker = { note -> pickReaction(note, null) },
+            openReactionPickerAt = { note, at -> pickReaction(note, at) },
             reactDefault = { note ->
                 feel(if (note.myReaction == null) HapticFeedbackType.Confirm else HapticFeedbackType.ToggleOff)
                 feedViewModel.reactDefault(note.id)
@@ -1087,6 +1117,7 @@ private fun rememberNoteCallbacks(
             toggleBookmark = { feedViewModel.toggleBookmark(it.id) },
             checkBookmarked = { feedViewModel.checkBookmarked(it.id) },
             openMedia = { note, index -> openMedia(note, index) },
+            openMediaInWindow = { note, index -> openMediaInWindow(note, index) },
             openUrl = { uriHandler.openUri(it) },
             copyLink = { copy(it.user.handle, it.webUrl, linkCopied) },
             copyText = { copy(it.user.handle, it.text.orEmpty(), textCopied) },

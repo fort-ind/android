@@ -23,6 +23,7 @@ import com.fortind.zenith.auth.FortInstance
 import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.ui.handCursor
+import androidx.compose.ui.geometry.Rect
 import com.fortind.zenith.ui.media.FeedPlayback
 import com.fortind.zenith.ui.mfm.MfmEnvironment
 import com.fortind.zenith.ui.motion.SharedMotion
@@ -58,6 +59,8 @@ class NoteCallbacks(
     val toggleThreadMute: (Note) -> Unit = {},
     val startDrag: (Note) -> Unit = {},
     val openInWindow: (Note) -> Unit = openThread,
+    val openReactionPickerAt: (Note, Rect) -> Unit = { note, _ -> openReactionPicker(note) },
+    val openMediaInWindow: (Note, Int) -> Unit = openMedia,
 )
 
 class NoteEnvironment(

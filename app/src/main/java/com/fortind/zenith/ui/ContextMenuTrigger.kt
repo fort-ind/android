@@ -14,15 +14,19 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.DpOffset
 
-fun Modifier.contextMenuTrigger(enabled: Boolean = true, onOpen: (DpOffset) -> Unit): Modifier = this
-    .pointerInput(enabled) {
+fun Modifier.contextMenuTrigger(enabled: Boolean = true, claims: PointerClaims? = null, onOpen: (DpOffset) -> Unit): Modifier = this
+    .pointerInput(enabled, claims) {
         if (!enabled) return@pointerInput
         awaitEachGesture {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                val position = event.changes.first().position
+                val change = event.changes.first()
+                val position = change.position
                 event.changes.forEach { it.consume() }
-                onOpen(DpOffset(position.x.toDp(), (position.y - size.height).toDp()))
+                if (claims != null) awaitPointerEvent(PointerEventPass.Final)
+                if (claims?.isClaimed(change.uptimeMillis) != true) {
+                    onOpen(DpOffset(position.x.toDp(), (position.y - size.height).toDp()))
+                }
             }
         }
     }

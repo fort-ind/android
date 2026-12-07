@@ -35,6 +35,13 @@ class ShortcutPlanTest {
     }
 
     @Test
+    fun conversationShortcutsDoNotCountAsMenuEntries() {
+        val conversation = PublishedShortcut(ConversationShortcutIds.forPerson("9abc"), ConversationShortcutIds.RANK, null, dynamic = true, pinned = false, enabled = true)
+
+        assertTrue(planShortcuts(dynamic(signedIn) + conversation, signedIn, stamp, games = null).isEmpty)
+    }
+
+    @Test
     fun aDifferentLocaleOrIconRepublishes() {
         val published = dynamic(signedIn)
 

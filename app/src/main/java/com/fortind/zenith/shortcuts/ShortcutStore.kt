@@ -9,4 +9,5 @@ interface ShortcutStore {
     fun reportUsed(id: String)
     fun canPin(): Boolean
     fun requestPin(target: ShortcutTarget, stamp: ShortcutStamp): Boolean
+    fun removeConversations()
 }

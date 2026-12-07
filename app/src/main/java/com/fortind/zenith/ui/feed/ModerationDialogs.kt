@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.fortind.zenith.R
+import com.fortind.zenith.timeline.NoteUser
 
 enum class MuteDuration(val millis: Long?, @param:StringRes val labelRes: Int) {
     Hour(60L * 60 * 1000, R.string.mute_duration_hour),
@@ -22,10 +23,10 @@ enum class MuteDuration(val millis: Long?, @param:StringRes val labelRes: Int) {
 }
 
 @Composable
-fun MuteDurationDialog(name: String, onSelect: (MuteDuration) -> Unit, onDismiss: () -> Unit) {
+fun MuteDurationDialog(person: NoteUser, environment: NoteEnvironment, onSelect: (MuteDuration) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.mute_dialog_title, name)) },
+        title = { PersonNameSentence(R.string.mute_dialog_title, person, environment) },
         text = {
             Column {
                 Text(
@@ -49,10 +50,10 @@ fun MuteDurationDialog(name: String, onSelect: (MuteDuration) -> Unit, onDismiss
 }
 
 @Composable
-fun ConfirmBlockDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmBlockDialog(person: NoteUser, environment: NoteEnvironment, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.block_dialog_title, name)) },
+        title = { PersonNameSentence(R.string.block_dialog_title, person, environment) },
         text = { Text(stringResource(R.string.block_dialog_body)) },
         confirmButton = {
             TextButton(

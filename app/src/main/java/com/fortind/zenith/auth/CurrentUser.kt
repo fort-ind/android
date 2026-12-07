@@ -11,6 +11,7 @@ import com.fortind.zenith.net.optStringOrNull
 import com.fortind.zenith.net.optWebUrlOrNull
 import java.io.IOException
 import org.json.JSONObject
+import com.fortind.zenith.mfm.plainDisplayName
 
 data class ProfileField(val name: String, val value: String)
 
@@ -28,7 +29,7 @@ data class CurrentUser(
     val pinnedNoteIds: List<String> = emptyList(),
     val scheduleNoteMax: Int? = null,
 ) {
-    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: username
+    val displayName: String = plainDisplayName(name, username)
 
     val handle: String get() = "@$username@${FortInstance.HOST}"
 }

@@ -57,6 +57,10 @@ class LauncherShortcutsTest {
             return true
         }
 
+        override fun removeConversations() {
+            shortcuts.removeAll { ConversationShortcutIds.isConversation(it.id) }
+        }
+
         override fun disableGames(ids: List<String>) {
             disabled += ids
             replace(ids) { it.copy(enabled = false) }

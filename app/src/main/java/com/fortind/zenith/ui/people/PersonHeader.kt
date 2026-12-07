@@ -74,7 +74,9 @@ import com.fortind.zenith.people.followState
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.ui.contextMenuTrigger
 import com.fortind.zenith.ui.feed.NoteEnvironment
+import com.fortind.zenith.ui.feed.PersonNameSentence
 import com.fortind.zenith.ui.feed.TooltipIconButton
+import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.mfm.MfmContent
 import com.fortind.zenith.ui.rememberMorphingShape
 import com.fortind.zenith.ui.rememberReduceMotion
@@ -293,39 +295,45 @@ fun PersonMenuItems(
     actions: PeopleActions,
     onDismiss: () -> Unit,
 ) {
-    val item = @Composable { label: String, destructive: Boolean, action: () -> Unit ->
+    val environment = LocalNoteEnvironment.current
+    val entry = @Composable { text: @Composable () -> Unit, action: () -> Unit ->
         DropdownMenuItem(
-            text = {
-                Text(label, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified)
-            },
+            text = text,
             onClick = {
                 onDismiss()
                 action()
             },
         )
     }
+    val item = @Composable { label: String, destructive: Boolean, action: () -> Unit ->
+        entry({ Text(label, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) }, action)
+    }
+    val named = @Composable { template: Int, destructive: Boolean, action: () -> Unit ->
+        entry({
+            PersonNameSentence(template, user, environment, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified)
+        }, action)
+    }
     item(stringResource(R.string.person_menu_open_browser), false) { actions.openInBrowser(user.profileUrl) }
     item(stringResource(R.string.person_menu_copy_link), false) { actions.copyLink(user) }
     item(stringResource(R.string.person_menu_share), false) { actions.share(user) }
     if (signedIn && detail != null && user.id != myUserId) {
-        val name = user.displayName
         item(stringResource(R.string.person_menu_add_to_list), false) { actions.addToList(user) }
         if (detail.isMuted) {
-            item(stringResource(R.string.person_menu_unmute, name), false) { actions.moderate(detail, ModerationAction.Unmute) }
+            named(R.string.person_menu_unmute, false) { actions.moderate(detail, ModerationAction.Unmute) }
         } else {
-            item(stringResource(R.string.note_menu_mute, name), false) { actions.moderate(detail, ModerationAction.Mute) }
+            named(R.string.note_menu_mute, false) { actions.moderate(detail, ModerationAction.Mute) }
         }
         if (detail.isRenoteMuted) {
-            item(stringResource(R.string.person_menu_show_renotes, name), false) { actions.moderate(detail, ModerationAction.ShowRenotes) }
+            named(R.string.person_menu_show_renotes, false) { actions.moderate(detail, ModerationAction.ShowRenotes) }
         } else {
-            item(stringResource(R.string.note_menu_hide_renotes, name), false) { actions.moderate(detail, ModerationAction.HideRenotes) }
+            named(R.string.note_menu_hide_renotes, false) { actions.moderate(detail, ModerationAction.HideRenotes) }
         }
         if (detail.isBlocking) {
-            item(stringResource(R.string.person_menu_unblock, name), false) { actions.moderate(detail, ModerationAction.Unblock) }
+            named(R.string.person_menu_unblock, false) { actions.moderate(detail, ModerationAction.Unblock) }
         } else {
-            item(stringResource(R.string.note_menu_block, name), true) { actions.moderate(detail, ModerationAction.Block) }
+            named(R.string.note_menu_block, true) { actions.moderate(detail, ModerationAction.Block) }
         }
-        item(stringResource(R.string.person_menu_report, name), true) { actions.report(detail) }
+        named(R.string.person_menu_report, true) { actions.report(detail) }
     }
 }
 

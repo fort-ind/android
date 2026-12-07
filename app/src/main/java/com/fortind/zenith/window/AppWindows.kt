@@ -1,6 +1,12 @@
 package com.fortind.zenith.window
 
 import android.app.Activity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isCaptionBarVisible
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.PendingIntent
@@ -16,6 +22,7 @@ import android.view.Display
 import androidx.annotation.RequiresApi
 import com.fortind.zenith.ComposerWindowActivity
 import com.fortind.zenith.MainActivity
+import com.fortind.zenith.MediaWindowActivity
 import com.fortind.zenith.ui.nav.AppDestination
 import com.fortind.zenith.settings.WindowBounds
 import com.fortind.zenith.settings.WindowSizeDp
@@ -30,16 +37,19 @@ sealed interface ComposerWindowTarget {
 
 object AppWindows {
     const val EXTRA_OPENER_WINDOW_ID = "com.fortind.zenith.extra.OPENER_WINDOW_ID"
+    const val EXTRA_MEDIA_INDEX = "com.fortind.zenith.extra.MEDIA_INDEX"
 
     private const val SCHEME = "zenith-window"
     private const val COMPOSE = "compose"
     private const val NEW_POST = "new"
     private const val EDIT = "edit"
     private const val TAB = "tab"
+    private const val MEDIA = "media"
     private const val CASCADE_STEP_DP = 48
     private const val DROP_REQUEST_CODE = 7
 
     private val DefaultComposerSize = WindowSizeDp(widthDp = 560, heightDp = 640)
+    private val DefaultMediaSize = WindowSizeDp(widthDp = 960, heightDp = 720)
 
     val PoppableTabs: List<AppDestination> = AppDestination.entries - AppDestination.SETTINGS
 
@@ -150,8 +160,30 @@ object AppWindows {
         return WindowBounds(bounds.left, bounds.top, bounds.right, bounds.bottom).takeIf { bounds.width() > 0 && bounds.height() > 0 }
     }
 
-    fun tabWindowExists(context: Context, destination: AppDestination): Boolean {
-        val uri = tabUri(destination)
+    fun tabWindowExists(context: Context, destination: AppDestination): Boolean = windowExists(context, tabUri(destination))
+
+    fun mediaUri(noteId: String): Uri = Uri.Builder().scheme(SCHEME).authority(MEDIA).appendPath(noteId).build()
+
+    fun mediaNoteId(uri: Uri?): String? {
+        if (uri?.scheme != SCHEME || uri.authority != MEDIA) return null
+        return uri.pathSegments.singleOrNull()?.takeIf(AppRoute::isValidNoteId)
+    }
+
+    fun openMedia(opener: Activity, noteId: String, index: Int) {
+        val uri = mediaUri(noteId)
+        val intent = Intent(opener, MediaWindowActivity::class.java)
+            .setData(uri)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+            .putExtra(EXTRA_MEDIA_INDEX, index)
+        val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !windowExists(opener, uri)) {
+            composerLaunchOptions(opener.windowManager.maximumWindowMetrics.bounds, opener.resources.displayMetrics.density, DefaultMediaSize)
+        } else {
+            null
+        }
+        opener.startActivity(intent, options)
+    }
+
+    private fun windowExists(context: Context, uri: Uri): Boolean {
         val tasks = context.getSystemService(ActivityManager::class.java)?.appTasks.orEmpty()
         return tasks.any { task ->
             try {
@@ -166,5 +198,15 @@ object AppWindows {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             activity.setTaskDescription(ActivityManager.TaskDescription.Builder().setLabel(label).build())
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun rememberMediaWindowOpener(): ((String, Int) -> Unit)? {
+    val activity = LocalActivity.current
+    val available = WindowInsets.isCaptionBarVisible && activity != null
+    return remember(activity, available) {
+        if (available) { noteId: String, index: Int -> AppWindows.openMedia(activity, noteId, index) } else null
     }
 }

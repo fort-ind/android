@@ -120,6 +120,7 @@
     <string name="collections_tab_lists">Lists</string>
     <string name="collections_tab_antennas">Antennas</string>
     <string name="collections_choose">Choose</string>
+    <string name="collections_add_done">Done</string>
     <string name="collections_new">New list</string>
     <string name="collections_options">List options</string>
     <string name="collections_members">Members</string>
@@ -666,6 +667,8 @@
     <string name="camera_exposure_value">%1$s EV</string>
     <string name="camera_torch_on">Torch on</string>
     <string name="camera_torch_off">Torch off</string>
+    <string name="camera_rear_display">Selfie with the rear camera</string>
+    <string name="camera_rear_display_stop">Back to the inner screen</string>
     <string name="camera_settings">Camera settings</string>
     <string name="camera_timer">Timer</string>
     <string name="camera_timer_off">Off</string>
@@ -1055,6 +1058,11 @@
     <string name="shortcut_previous_post">Previous post</string>
     <string name="shortcut_show_new">Show new posts</string>
     <string name="drop_to_post">Drop to start a new post</string>
+    <string name="viewer_open_in_window">Open in new window</string>
+    <string name="media_open_in_window">Open image in new window</string>
+    <string name="media_window_title">Image</string>
+    <string name="media_window_load_failed">couldn\'t load this image :(</string>
+    <string name="media_window_close">Close</string>
     <string name="viewer_save">Save image</string>
     <string name="viewer_saved">Image saved</string>
     <string name="viewer_save_failed">Couldn\'t save the image</string>

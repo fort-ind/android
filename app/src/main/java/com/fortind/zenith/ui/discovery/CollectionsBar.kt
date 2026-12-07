@@ -66,6 +66,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortind.zenith.R
@@ -75,13 +77,19 @@ import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.ui.Avatar
 import com.fortind.zenith.ui.feed.FeedLoading
 import com.fortind.zenith.ui.feed.FeedMaxWidth
+import com.fortind.zenith.ui.feed.NoteEnvironment
+import com.fortind.zenith.ui.feed.PersonNameSentence
 import com.fortind.zenith.ui.feed.TooltipIconButton
 import androidx.compose.material3.SnackbarHostState
 import com.fortind.zenith.ui.rememberInitialFocus
 import com.fortind.zenith.ui.scrollbar
 import kotlinx.coroutines.launch
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.window.core.layout.WindowSizeClass
+import androidx.compose.material3.BasicAlertDialog
 
 private val SheetMaxWidth = 640.dp
+private val DialogRowInset = 12.dp
 
 @Composable
 fun CollectionsBar(collections: CollectionsViewModel, modifier: Modifier = Modifier) {
@@ -411,38 +419,32 @@ private fun PersonRow(person: NoteUser, trailing: @Composable () -> Unit) {
 }
 
 @Composable
-fun AddToListSheet(user: NoteUser, collections: CollectionsViewModel, onDismiss: () -> Unit) {
+fun AddToListSheet(user: NoteUser, environment: NoteEnvironment, collections: CollectionsViewModel, onDismiss: () -> Unit) {
     val state by collections.uiState.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(collections) { collections.load() }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetMaxWidth = SheetMaxWidth) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp).testTag("collections:add-to-list")) {
-            Text(
-                text = stringResource(R.string.collections_add_title, user.displayName),
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            when {
-                state.status == CollectionsStatus.Failed -> TextButton(onClick = collections::load, modifier = Modifier.padding(horizontal = 16.dp)) {
-                    Text(stringResource(R.string.feed_retry))
-                }
-                state.status != CollectionsStatus.Ready -> FeedLoading(Modifier.fillMaxWidth().padding(24.dp))
-                else -> {
-                    val listsState = rememberLazyListState()
-                    LazyColumn(state = listsState, modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).scrollbar(listsState)) {
-                        items(state.lists, key = { it.id }, contentType = { "list" }) { list ->
-                            MembershipRow(list, user, list.id !in state.membershipBusy, collections)
-                        }
+    val wide = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val content: @Composable (Dp) -> Unit = { rowInset ->
+        AddToListContent(user, environment, state, collections, rowInset, onCreate = { creating = true })
+    }
+    if (wide) {
+        BasicAlertDialog(onDismissRequest = onDismiss) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.widthIn(min = 280.dp, max = 560.dp),
+            ) {
+                Column(modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)) {
+                    content(DialogRowInset)
+                    TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp)) {
+                        Text(stringResource(R.string.collections_add_done))
                     }
                 }
             }
-            TextButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = 16.dp)) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.collections_new))
-            }
+        }
+    } else {
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetMaxWidth = SheetMaxWidth) {
+            Column(modifier = Modifier.padding(bottom = 24.dp)) { content(0.dp) }
         }
     }
     if (creating) {
@@ -455,6 +457,43 @@ fun AddToListSheet(user: NoteUser, collections: CollectionsViewModel, onDismiss:
             },
             onDismiss = { creating = false },
         )
+    }
+}
+
+@Composable
+private fun AddToListContent(user: NoteUser, environment: NoteEnvironment, state: CollectionsUiState, collections: CollectionsViewModel, rowInset: Dp, onCreate: () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().testTag("collections:add-to-list")) {
+        PersonNameSentence(
+            template = R.string.collections_add_title,
+            person = user,
+            environment = environment,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 2,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        when {
+            state.status == CollectionsStatus.Failed -> TextButton(onClick = collections::load, modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text(stringResource(R.string.feed_retry))
+            }
+            state.status != CollectionsStatus.Ready -> FeedLoading(Modifier.fillMaxWidth().padding(24.dp))
+            else -> {
+                val listsState = rememberLazyListState()
+                LazyColumn(
+                    state = listsState,
+                    contentPadding = PaddingValues(horizontal = rowInset),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).scrollbar(listsState),
+                ) {
+                    items(state.lists, key = { it.id }, contentType = { "list" }) { list ->
+                        MembershipRow(list, user, list.id !in state.membershipBusy, collections)
+                    }
+                }
+            }
+        }
+        TextButton(onClick = onCreate, modifier = Modifier.padding(horizontal = 16.dp)) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.collections_new))
+        }
     }
 }
 

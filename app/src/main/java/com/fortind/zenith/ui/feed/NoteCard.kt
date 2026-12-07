@@ -1,5 +1,6 @@
 package com.fortind.zenith.ui.feed
 
+import androidx.annotation.StringRes
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
@@ -75,6 +76,7 @@ import com.fortind.zenith.R
 import com.fortind.zenith.ui.Cursors
 import com.fortind.zenith.mfm.MfmText
 import com.fortind.zenith.timeline.Note
+import com.fortind.zenith.timeline.NoteUser
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.LaunchedEffect
 import com.fortind.zenith.timeline.Visibility
@@ -89,6 +91,9 @@ import com.fortind.zenith.ui.motion.threadBounds
 import com.fortind.zenith.ui.pointerHover
 import com.fortind.zenith.ui.relativeTime
 import androidx.compose.animation.animateContentSize
+import com.fortind.zenith.ui.PointerClaims
+import com.fortind.zenith.ui.LocalPointerClaims
+import androidx.compose.runtime.CompositionLocalProvider
 
 private const val LONG_TEXT_CHARS = 500
 private const val LONG_TEXT_LINES = 15
@@ -120,6 +125,7 @@ fun NoteCard(
     var menuOpen by remember { mutableStateOf(false) }
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
     val popupAnchor = remember { PopupAnchor() }
+    val pointerClaims = remember { PointerClaims() }
     val selected = environment.selectedNoteId == target.id
     val colors = MaterialTheme.colorScheme
     val container = when {
@@ -152,8 +158,8 @@ fun NoteCard(
                 .testTag("note")
                 .focusRing(MaterialTheme.colorScheme.primary, RectangleShape)
                 .pointerHover { hovered = it }
-                .contextMenuTrigger(enabled = !target.deleted, onOpen = openMenu)
-                .middleClickOpens(target, callbacks, enabled = !focal && !target.deleted)
+                .contextMenuTrigger(enabled = !target.deleted, claims = pointerClaims, onOpen = openMenu)
+                .middleClickOpens(target, callbacks, enabled = !focal && !target.deleted, claims = pointerClaims)
                 .onPreviewKeyEvent { event ->
                     val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
                     if (event.type != KeyEventType.KeyDown || !plain || target.deleted || target.isHidden) return@onPreviewKeyEvent false
@@ -179,14 +185,16 @@ fun NoteCard(
                     }
                 },
         ) {
-            Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 2.dp)) {
-                if (note.isPureRenote) RenoteHeader(note, environment)
-                if (target.deleted) {
-                    DeletedStub(R.string.note_deleted)
-                } else if (target.isHidden) {
-                    DeletedStub(R.string.note_hidden)
-                } else {
-                    NoteMain(target, environment, callbacks, focal, showReplyContext, reveal, selectableText)
+            CompositionLocalProvider(LocalPointerClaims provides pointerClaims) {
+                Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 2.dp)) {
+                    if (note.isPureRenote) RenoteHeader(note, environment)
+                    if (target.deleted) {
+                        DeletedStub(R.string.note_deleted)
+                    } else if (target.isHidden) {
+                        DeletedStub(R.string.note_hidden)
+                    } else {
+                        NoteMain(target, environment, callbacks, focal, showReplyContext, reveal, selectableText)
+                    }
                 }
             }
         }
@@ -613,16 +621,15 @@ fun NoteMenuItems(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
         }
     }
     if (signedIn && !mine && !note.deleted) {
-        val name = note.user.displayName
-        MenuItem(stringResource(R.string.note_menu_mute, name)) {
+        PersonMenuItem(R.string.note_menu_mute, note.user, environment) {
             onDismiss()
             callbacks.muteAuthor(note)
         }
-        MenuItem(stringResource(R.string.note_menu_hide_renotes, name)) {
+        PersonMenuItem(R.string.note_menu_hide_renotes, note.user, environment) {
             onDismiss()
             callbacks.hideAuthorRenotes(note)
         }
-        MenuItem(stringResource(R.string.note_menu_block, name), destructive = true) {
+        PersonMenuItem(R.string.note_menu_block, note.user, environment, destructive = true) {
             onDismiss()
             callbacks.blockAuthor(note)
         }
@@ -654,6 +661,12 @@ private fun MenuItem(labelRes: Int, enabled: Boolean = true, destructive: Boolea
 private fun MenuItem(label: String, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
     val colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors()
     DropdownMenuItem(text = { Text(label) }, onClick = onClick, enabled = enabled, colors = colors)
+}
+
+@Composable
+private fun PersonMenuItem(@StringRes template: Int, person: NoteUser, environment: NoteEnvironment, destructive: Boolean = false, onClick: () -> Unit) {
+    val colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors()
+    DropdownMenuItem(text = { PersonNameSentence(template, person, environment) }, onClick = onClick, colors = colors)
 }
 
 private val SelectedBarWidth = 4.dp

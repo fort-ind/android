@@ -50,6 +50,7 @@ interface SystemNotifier {
 class AndroidSystemNotifier(private val context: Context) : SystemNotifier {
     private val manager = NotificationManagerCompat.from(context)
     private val systemManager = context.getSystemService(NotificationManager::class.java)
+    private val conversationShortcuts = ConversationShortcuts(context)
 
     private val channels by lazy { createChannels() }
 
@@ -149,24 +150,32 @@ class AndroidSystemNotifier(private val context: Context) : SystemNotifier {
             .setGroup(GROUP_KEY)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setContentIntent(openAppIntent(notification))
-        val conversation = text?.let { conversationStyle(notification, it, avatar) }
+        val sender = conversationSender(notification, avatar)
+        val conversation = if (sender != null && text != null) conversationStyle(notification, text, sender) else null
         when {
             conversation != null -> builder.setStyle(conversation)
             text != null -> builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        }
+        val actorId = notification.actor?.id
+        if (conversation != null && sender != null && actorId != null) {
+            conversationShortcuts.publish(actorId, sender)?.let(builder::setShortcutInfo)
         }
         if (notification.isDirect) builder.addExtras(Bundle().apply { putBoolean(EXTRA_DIRECT, true) })
         addActions(builder, notification, actions)
         notifyIfAllowed(notification.id.hashCode(), builder.build())
     }
 
-    private fun conversationStyle(notification: FortNotification, text: String, avatar: Bitmap?): NotificationCompat.MessagingStyle? {
+    private fun conversationSender(notification: FortNotification, avatar: Bitmap?): Person? {
         val actor = notification.actor ?: return null
         if (notification.type !in ConversationTypes) return null
-        val sender = Person.Builder()
+        return Person.Builder()
             .setKey(actor.id)
             .setName(actor.displayName)
             .setIcon(avatar?.let(IconCompat::createWithBitmap))
             .build()
+    }
+
+    private fun conversationStyle(notification: FortNotification, text: String, sender: Person): NotificationCompat.MessagingStyle {
         val you = Person.Builder().setName(context.getString(R.string.notification_you)).build()
         return NotificationCompat.MessagingStyle(you)
             .setConversationTitle(notification.titleText(context.resources))
