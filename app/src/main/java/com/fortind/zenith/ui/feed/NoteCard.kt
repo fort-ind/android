@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +79,6 @@ import com.fortind.zenith.mfm.MfmText
 import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.timeline.NoteUser
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.runtime.LaunchedEffect
 import com.fortind.zenith.timeline.Visibility
 import com.fortind.zenith.timeline.firstPreviewLink
 import com.fortind.zenith.ui.Avatar
@@ -560,7 +560,7 @@ private fun NoteMenu(
 fun NoteMenuItems(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks, onDismiss: () -> Unit) {
     val signedIn = environment.signedIn
     val mine = signedIn && environment.myUserId == note.user.id && !note.deleted
-    LaunchedEffect(note.id, signedIn) { if (signedIn) callbacks.checkBookmarked(note) }
+    SideEffect(note.id, signedIn) { if (signedIn) callbacks.checkBookmarked(note) }
     MenuItem(R.string.note_menu_view_thread) {
         onDismiss()
         callbacks.openThread(note)

@@ -10,6 +10,8 @@ import com.fortind.zenith.net.translatingAuthErrors
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.timeline.parseNoteUser
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 const val LIST_NAME_MAX_LENGTH = 100
@@ -96,7 +98,8 @@ class HttpCollectionsApi(private val http: FortHttp) : CollectionsApi {
     override suspend fun members(token: String, listId: String, untilId: String?, limit: Int): List<ListMember> {
         val body = request(token).put("listId", listId).put("limit", limit)
         untilId?.let { body.put("untilId", it) }
-        return translatingAuthErrors { http.postJsonArray("/api/users/lists/get-memberships", body) }.objects().mapNotNull(::parseListMember)
+        val array = translatingAuthErrors { http.postJsonArray("/api/users/lists/get-memberships", body) }
+        return withContext(Dispatchers.Default) { array.objects().mapNotNull(::parseListMember) }
     }
 
     private fun request(token: String): JSONObject = JSONObject().put("i", token)

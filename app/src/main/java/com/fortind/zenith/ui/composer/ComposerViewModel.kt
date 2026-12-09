@@ -114,6 +114,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 sealed interface ComposerTarget {
@@ -335,6 +337,7 @@ class ComposerViewModel(
     private var baseline = ComposerDraft()
     private var baselineFiles: List<String> = emptyList()
     private val uploads = HashMap<String, Job>()
+    private val preparing = Semaphore(MAX_PREPARING)
     private var draftOwner: String? = null
     private var pendingScheduleAt: Long? = null
     private var outgoing: Outgoing? = null
@@ -1164,14 +1167,17 @@ class ComposerViewModel(
                     failAttachment(localId, AttachmentFailure.TooLarge)
                     return@launch
                 }
-                var prepared = attachment.media
-                if (compress) {
-                    updateAttachment(localId) { it.copy(phase = AttachmentPhase.Compressing, progress = 0f, failure = null) }
-                    prepared = compressor.compress(prepared) { setProgress(localId, it) }
-                    temporaries.keep(prepared, original = attachment.media)
+                if (compress) updateAttachment(localId) { it.copy(phase = AttachmentPhase.Compressing, progress = 0f, failure = null) }
+                val prepared = preparing.withPermit {
+                    var media = attachment.media
+                    if (compress) {
+                        media = compressor.compress(media) { setProgress(localId, it) }
+                        temporaries.keep(media, original = attachment.media)
+                    }
+                    media = sanitizer.stripLocation(media)
+                    temporaries.keep(media, original = attachment.media)
+                    media
                 }
-                prepared = sanitizer.stripLocation(prepared)
-                temporaries.keep(prepared, original = attachment.media)
                 if (prepared.sizeBytes > maxBytes) {
                     failAttachment(localId, AttachmentFailure.TooLarge)
                     return@launch
@@ -1380,6 +1386,7 @@ class ComposerViewModel(
         const val MENTION_DEBOUNCE_MS = 1_000L
         const val MIN_RECIPIENT_QUERY = 2
         const val RECIPIENT_RESULTS = 6
+        const val MAX_PREPARING = 2
 
         private val NoPeople = object : SuggestionsApi {
             override suspend fun users(token: String?, query: String, limit: Int) = emptyList<NoteUser>()

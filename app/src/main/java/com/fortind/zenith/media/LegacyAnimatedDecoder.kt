@@ -32,6 +32,9 @@ class LegacyAnimatedDecoder(
     class Factory(private val sdkInt: Int = Build.VERSION.SDK_INT) : Decoder.Factory {
         override fun create(result: SourceFetchResult, options: Options, imageLoader: ImageLoader): Decoder? {
             val peek = result.source.source().peek()
+            if (!peek.request(ANIMATED_SIGNATURE_BYTES.toLong())) return null
+            val prefix = ByteArray(ANIMATED_SIGNATURE_BYTES) { peek.buffer[it.toLong()] }
+            if (!hasAnimatedSignature(prefix, webpPossible = sdkInt < Build.VERSION_CODES.P)) return null
             peek.request(HEADER_BYTES)
             val header = peek.buffer.let { it.copy().readByteArray(minOf(it.size, HEADER_BYTES)) }
             val format = detectAnimatedFormat(header) ?: return null

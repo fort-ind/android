@@ -77,10 +77,19 @@ class InkEraser {
         current.x = if (x == previous.x && y == previous.y) x + MIN_SEGMENT else x
         current.y = y
         area.populateFromSegmentAndPadding(segment, radius)
-        val kept = strokes.filterNot { it.shape.intersects(area, AffineTransform.IDENTITY) }
         previous.x = x
         previous.y = y
-        return if (kept.size == strokes.size) strokes else kept
+        val firstHit = strokes.indexOfFirst { it.shape.intersects(area, AffineTransform.IDENTITY) }
+        if (firstHit < 0) return strokes
+        val kept = ArrayList<Stroke>(strokes.size - 1)
+        for (index in strokes.indices) {
+            if (index < firstHit) {
+                kept += strokes[index]
+            } else if (index > firstHit && !strokes[index].shape.intersects(area, AffineTransform.IDENTITY)) {
+                kept += strokes[index]
+            }
+        }
+        return kept
     }
 
     fun end() {

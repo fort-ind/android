@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -191,9 +192,12 @@ private fun Modifier.animatedEffect(fn: MfmFn, fontPx: Float): Modifier {
                 drawContent()
                 drawRect(color = Color.hsv(progress.value * 360f, 0.8f, 0.9f), blendMode = BlendMode.SrcIn)
             }
-        "sparkle" -> Modifier.drawWithContent {
-            drawContent()
-            drawSparkles(progress.value)
+        "sparkle" -> Modifier.drawWithCache {
+            val star = Path()
+            onDrawWithContent {
+                drawContent()
+                drawSparkles(progress.value, star)
+            }
         }
         else -> Modifier
     }
@@ -201,14 +205,15 @@ private fun Modifier.animatedEffect(fn: MfmFn, fontPx: Float): Modifier {
 
 private val SparklePositions = listOf(Offset(0.1f, 0.2f), Offset(0.85f, 0.15f), Offset(0.5f, 0.85f), Offset(0.9f, 0.75f))
 
-private fun DrawScope.drawSparkles(progress: Float) {
+private fun DrawScope.drawSparkles(progress: Float, star: Path) {
     SparklePositions.forEachIndexed { index, position ->
         val phase = (progress + index / SparklePositions.size.toFloat()) % 1f
         val alpha = sin(phase * PI).toFloat()
         val radius = size.minDimension * 0.18f * alpha
         if (radius <= 0f) return@forEachIndexed
         val center = Offset(size.width * position.x, size.height * position.y)
-        val star = Path().apply {
+        star.apply {
+            rewind()
             moveTo(center.x, center.y - radius)
             quadraticTo(center.x, center.y, center.x + radius, center.y)
             quadraticTo(center.x, center.y, center.x, center.y + radius)

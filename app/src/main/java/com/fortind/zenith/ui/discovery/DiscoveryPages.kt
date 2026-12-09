@@ -40,7 +40,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,7 +132,7 @@ private fun NoteListPage(
     val refresh = { ui.feed.loadList(key) }
     val currentRefresh by rememberUpdatedState(refresh)
 
-    LaunchedEffect(ui.feed, key, idle, feed.signedIn) { if (idle) ui.feed.loadList(key) }
+    SideEffect(ui.feed, key, idle, feed.signedIn) { if (idle) ui.feed.loadList(key) }
     DisposableEffect(ui.pageKeys, key) {
         val target = PageKeyTarget(onRefresh = { currentRefresh() }, onMoveTab = {})
         ui.pageKeys.target = target
@@ -287,7 +287,7 @@ private fun SearchChip(selected: Boolean, @StringRes label: Int, onClick: () -> 
 @Composable
 fun HashtagsPage(discovery: DiscoveryViewModel, onOpenTag: (String) -> Unit, onBack: () -> Unit) {
     val state by discovery.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(discovery) { discovery.loadHashtags() }
+    SideEffect(discovery) { discovery.loadHashtags() }
     val hashtagGrid = rememberLazyGridState()
     Scaffold(
         contentWindowInsets = WindowInsets(0),

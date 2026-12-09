@@ -5,6 +5,9 @@
 
 package com.fortind.zenith.ui.home
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.computedStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import com.fortind.zenith.ui.login.ManualLinkCard
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.ReportDrawnWhen
@@ -68,14 +71,12 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -258,7 +259,7 @@ private fun FeedPane(
     val onLists = feed.selected == TimelineKind.Lists
     val chosenCollection = collections.selected
 
-    LaunchedEffect(ui.discovery, feed.signedIn) { ui.discovery.loadAnnouncements() }
+    SideEffect(ui.discovery, feed.signedIn) { ui.discovery.loadAnnouncements() }
     LaunchedEffect(discovery.searchRequested) {
         if (discovery.searchRequested) {
             searchState.animateToExpanded()
@@ -268,7 +269,7 @@ private fun FeedPane(
     LaunchedEffect(ui.collections, onLists, feed.signedIn) {
         if (onLists && feed.signedIn) ui.collections.load()
     }
-    LaunchedEffect(ui.feed, onLists, chosenCollection) {
+    SideEffect(ui.feed, onLists, chosenCollection) {
         if (onLists) ui.feed.selectCollection(chosenCollection)
     }
     val refresh = {
@@ -292,7 +293,7 @@ private fun FeedPane(
         )
     }
     val atTopOfSelected by remember(selected, listStates) {
-        derivedStateOf {
+        computedStateOf {
             val state = listStates.getValue(selected)
             state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
         }
@@ -685,7 +686,7 @@ private fun FavoritesHeader(
             Icon(
                 imageVector = Icons.Default.ExpandMore,
                 contentDescription = actionLabel,
-                modifier = Modifier.rotate(rotation),
+                modifier = Modifier.graphicsLayer { rotationZ = rotation },
             )
         }
     }

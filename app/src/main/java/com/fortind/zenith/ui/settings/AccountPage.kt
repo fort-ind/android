@@ -49,6 +49,7 @@ import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.layout.PaneMotionDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -174,14 +175,16 @@ internal fun AccountPage(
 
     val user = (account as? ProfileUiState.Loaded)?.user
     val form = if (section == AccountSection.EDIT_PROFILE && user != null) accountViewModel.formFor(user) else null
+    val formSnapshot by remember(form) { derivedStateOf { form?.toForm() } }
     val dirty by remember(form, user) {
         derivedStateOf {
-            form != null && user != null && (
-                !form.toForm().diff(user).isEmpty || form.avatarUri != null || form.bannerUri != null
+            val snapshot = formSnapshot
+            form != null && user != null && snapshot != null && (
+                !snapshot.diff(user).isEmpty || form.avatarUri != null || form.bannerUri != null
                 )
         }
     }
-    val valid by remember(form) { derivedStateOf { form?.toForm()?.isValid == true } }
+    val valid by remember(form) { derivedStateOf { formSnapshot?.isValid == true } }
     val openEditors = section.editors.map(settingsViewModel::editor)
     val editorsDirty = openEditors.any { it.dirty }
     val asksBeforeLeaving = (section == AccountSection.EDIT_PROFILE && dirty && !saveState.saving) || editorsDirty
@@ -220,7 +223,7 @@ internal fun AccountPage(
         label = "accountSectionBackScale",
     )
 
-    LaunchedEffect(editProfileRequested, user != null) {
+    SideEffect(editProfileRequested, user != null) {
         if (editProfileRequested && user != null) {
             section = AccountSection.EDIT_PROFILE
             onEditProfileHandled()

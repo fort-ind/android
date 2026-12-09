@@ -10,6 +10,8 @@ import com.fortind.zenith.net.optIntOrNull
 import com.fortind.zenith.net.optStringOrNull
 import com.fortind.zenith.net.optWebUrlOrNull
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import com.fortind.zenith.mfm.plainDisplayName
 
@@ -65,7 +67,7 @@ fun parseCurrentUser(json: JSONObject): CurrentUser {
 
 class HttpUserApi(private val http: FortHttp) : UserApi {
     override suspend fun fetchCurrentUser(token: String): CurrentUser = try {
-        parseCurrentUser(http.postJson("/api/i", JSONObject().put("i", token)))
+        http.postJson("/api/i", JSONObject().put("i", token)).let { withContext(Dispatchers.Default) { parseCurrentUser(it) } }
     } catch (e: HttpStatusException) {
         if (e.code == 401 || e.code == 403) throw TokenRejectedException(e.code) else throw e
     }

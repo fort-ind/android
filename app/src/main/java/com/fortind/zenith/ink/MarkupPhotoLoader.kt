@@ -38,7 +38,11 @@ class MarkupPhotoLoader(private val context: Context) {
         withContext(Dispatchers.Default) {
             val bitmap = result.image.toBitmap()
             val limited = SheetGeometry.limitPixels(bitmap.width, bitmap.height)
-            if (limited.width == bitmap.width && limited.height == bitmap.height) bitmap else bitmap.scale(limited.width, limited.height)
+            if (limited.width == bitmap.width && limited.height == bitmap.height) {
+                bitmap
+            } else {
+                bitmap.scale(limited.width, limited.height).also { if (it !== bitmap) bitmap.recycle() }
+            }
         }
     }
 

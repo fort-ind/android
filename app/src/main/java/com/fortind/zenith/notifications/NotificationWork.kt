@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.RemoteInput
+import androidx.core.content.edit
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -13,6 +14,7 @@ import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -22,6 +24,7 @@ import com.fortind.zenith.net.HttpStatusException
 import com.fortind.zenith.net.isRateLimited
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 interface NotificationWork {
@@ -37,8 +40,10 @@ interface NotificationWork {
 class WorkManagerNotificationWork(private val context: Context) : NotificationWork {
     private val workManager get() = WorkManager.getInstance(context)
     private val needsNetwork = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+    private val marks by lazy { context.getSharedPreferences(MARKS_NAME, Context.MODE_PRIVATE) }
 
     override fun schedulePolling() {
+        mark(MAY_POLL, true)
         workManager.cancelUniqueWork(LEGACY_POLL_WORK_NAME)
         val request = PeriodicWorkRequestBuilder<NotificationSyncWorker>(POLL_INTERVAL_MINUTES, TimeUnit.MINUTES)
             .setConstraints(PollConstraints)
@@ -47,16 +52,29 @@ class WorkManagerNotificationWork(private val context: Context) : NotificationWo
     }
 
     override fun cancelPolling() {
+        if (!marks.getBoolean(MAY_POLL, true)) return
         workManager.cancelUniqueWork(POLL_WORK_NAME)
         workManager.cancelUniqueWork(LEGACY_POLL_WORK_NAME)
+        mark(MAY_POLL, false)
     }
 
     override fun cancelActions() {
+        if (!marks.getBoolean(MAY_HAVE_ACTIONS, true)) return
         workManager.cancelAllWorkByTag(ACTION_TAG)
+        mark(MAY_HAVE_ACTIONS, false)
+    }
+
+    private fun mark(key: String, value: Boolean) {
+        if (marks.getBoolean(key, !value) != value) marks.edit { putBoolean(key, value) }
+    }
+
+    private fun enqueueAction(request: OneTimeWorkRequest) {
+        mark(MAY_HAVE_ACTIONS, true)
+        workManager.enqueue(request)
     }
 
     override fun enqueueFollowRequestResponse(notificationId: String, userId: String, accept: Boolean) {
-        workManager.enqueue(
+        enqueueAction(
             OneTimeWorkRequestBuilder<FollowRequestWorker>()
                 .addTag(ACTION_TAG)
                 .setConstraints(needsNetwork)
@@ -73,7 +91,7 @@ class WorkManagerNotificationWork(private val context: Context) : NotificationWo
     }
 
     override fun enqueueMarkAllRead() {
-        workManager.enqueue(
+        enqueueAction(
             OneTimeWorkRequestBuilder<MarkAllReadWorker>()
                 .addTag(ACTION_TAG)
                 .setConstraints(needsNetwork)
@@ -83,7 +101,7 @@ class WorkManagerNotificationWork(private val context: Context) : NotificationWo
     }
 
     override fun enqueueQuickReply(noteId: String, text: String) {
-        workManager.enqueue(
+        enqueueAction(
             OneTimeWorkRequestBuilder<QuickReplyWorker>()
                 .addTag(ACTION_TAG)
                 .setConstraints(needsNetwork)
@@ -98,7 +116,7 @@ class WorkManagerNotificationWork(private val context: Context) : NotificationWo
     }
 
     override fun enqueueQuickLike(noteId: String) {
-        workManager.enqueue(
+        enqueueAction(
             OneTimeWorkRequestBuilder<QuickLikeWorker>()
                 .addTag(ACTION_TAG)
                 .setConstraints(needsNetwork)
@@ -112,6 +130,9 @@ class WorkManagerNotificationWork(private val context: Context) : NotificationWo
         const val POLL_WORK_NAME = "notification-poll-battery"
         const val LEGACY_POLL_WORK_NAME = "notification-poll"
         const val ACTION_TAG = "notification-action"
+        const val MARKS_NAME = "notification_work"
+        const val MAY_POLL = "may_poll"
+        const val MAY_HAVE_ACTIONS = "may_have_actions"
         const val POLL_INTERVAL_MINUTES = 15L
         const val BACKOFF_SECONDS = 30L
     }
@@ -226,6 +247,17 @@ class QuickLikeWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        context.container.scope.launch(Dispatchers.IO) {
+            try {
+                handle(context, intent)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private suspend fun handle(context: Context, intent: Intent) {
         val work = context.container.notificationWork
         val notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID)
         val userId = intent.getStringExtra(EXTRA_USER_ID)
@@ -253,7 +285,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
     private fun deviceLocked(context: Context): Boolean =
         context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
-    private fun holdUntilUnlocked(context: Context, intent: Intent, notificationId: String?, noteId: String?) {
+    private suspend fun holdUntilUnlocked(context: Context, intent: Intent, notificationId: String?, noteId: String?) {
         if (notificationId == null || noteId == null) return
         val container = context.container
         when (intent.action) {
@@ -261,14 +293,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY_TEXT)?.toString()?.trim()
                 container.systemNotifier.cancel(notificationId)
                 if (typed.isNullOrEmpty()) return
-                val pending = goAsync()
-                container.scope.launch {
-                    try {
-                        container.quickActions.keepReplyAsDraft(noteId, typed)
-                    } finally {
-                        pending.finish()
-                    }
-                }
+                container.quickActions.keepReplyAsDraft(noteId, typed)
             }
             ACTION_LIKE -> {
                 container.systemNotifier.cancel(notificationId)
@@ -277,7 +302,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun reply(context: Context, intent: Intent, notificationId: String, noteId: String) {
+    private suspend fun reply(context: Context, intent: Intent, notificationId: String, noteId: String) {
         val container = context.container
         val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY_TEXT)?.toString()?.trim()
         if (typed.isNullOrEmpty()) {
@@ -290,14 +315,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
             return
         }
         container.systemNotifier.cancel(notificationId)
-        val pending = goAsync()
-        container.scope.launch {
-            try {
-                container.quickActions.keepReplyAsDraft(noteId, typed)
-            } finally {
-                pending.finish()
-            }
-        }
+        container.quickActions.keepReplyAsDraft(noteId, typed)
     }
 
     companion object {

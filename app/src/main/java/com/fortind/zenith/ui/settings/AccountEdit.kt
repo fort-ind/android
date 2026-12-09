@@ -2,6 +2,7 @@
 
 package com.fortind.zenith.ui.settings
 
+import androidx.compose.runtime.derivedStateOf
 import com.fortind.zenith.ui.login.ManualLinkCard
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.annotation.StringRes
@@ -184,7 +185,7 @@ internal fun EditProfileContent(user: CurrentUser, form: ProfileFormState, saveS
         return
     }
     val enabled = !saveState.saving
-    val problems = form.toForm().problems
+    val problems by remember(form) { derivedStateOf { form.toForm().problems } }
     val pickAvatar = rememberLauncherForActivityResult(PickOsMedia(imagesOnly = true)) { uris ->
         uris.firstOrNull()?.let { form.avatarUri = it.toString() }
     }

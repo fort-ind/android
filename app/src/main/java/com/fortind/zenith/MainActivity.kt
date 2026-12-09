@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         container.foregroundTracker.windowStarted()
-        container.systemNotifier.clearAll()
+        container.scope.launch { container.systemNotifier.clearAll() }
     }
 
     override fun onStop() {

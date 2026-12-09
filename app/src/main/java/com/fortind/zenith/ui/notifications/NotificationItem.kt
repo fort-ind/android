@@ -68,6 +68,9 @@ import com.fortind.zenith.notifications.titleText
 import com.fortind.zenith.timeline.Reactions
 import com.fortind.zenith.ui.Avatar
 import com.fortind.zenith.ui.contextMenuTrigger
+import com.fortind.zenith.ui.feed.HostedPopup
+import com.fortind.zenith.ui.feed.PopupAnchor
+import com.fortind.zenith.ui.feed.hostedPopupAnchor
 import com.fortind.zenith.ui.pointerHover
 import com.fortind.zenith.ui.relativeTime
 
@@ -91,6 +94,7 @@ internal fun NotificationItem(
     var menuOpen by remember { mutableStateOf(false) }
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
     var hovered by remember { mutableStateOf(false) }
+    val menuAnchor = remember { PopupAnchor() }
     val isFollowRequest = notification.type == NotificationType.FollowRequest
     val hasMenu = notification.webUrl != null || isFollowRequest
     val showMenu = { offset: DpOffset ->
@@ -127,6 +131,7 @@ internal fun NotificationItem(
     }
     val interactions = Modifier
         .fillMaxWidth()
+        .hostedPopupAnchor(menuAnchor)
         .pointerHover { hovered = it }
         .contextMenuTrigger(enabled = hasMenu, onOpen = showMenu)
 
@@ -155,34 +160,48 @@ internal fun NotificationItem(
                 content = headline,
             )
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, offset = menuOffset) {
-            if (notification.noteId != null) {
-                MenuItem(R.string.notifications_menu_open) {
-                    menuOpen = false
-                    actions.open(notification)
-                }
+        HostedPopup(menuAnchor, menuOpen) {
+            NotificationMenu(notification, followProgress, menuOffset, actions, onClose = { menuOpen = false })
+        }
+    }
+}
+
+@Composable
+private fun NotificationMenu(
+    notification: FortNotification,
+    followProgress: FollowRequestProgress?,
+    offset: DpOffset,
+    actions: NotificationActions,
+    onClose: () -> Unit,
+) {
+    val isFollowRequest = notification.type == NotificationType.FollowRequest
+    DropdownMenu(expanded = true, onDismissRequest = onClose, offset = offset) {
+        if (notification.noteId != null) {
+            MenuItem(R.string.notifications_menu_open) {
+                onClose()
+                actions.open(notification)
             }
-            if (notification.actor != null) {
-                MenuItem(R.string.notifications_menu_view_profile) {
-                    menuOpen = false
-                    actions.openActor(notification)
-                }
+        }
+        if (notification.actor != null) {
+            MenuItem(R.string.notifications_menu_view_profile) {
+                onClose()
+                actions.openActor(notification)
             }
-            if (notification.webUrl != null) {
-                MenuItem(R.string.notifications_menu_copy_link) {
-                    menuOpen = false
-                    actions.copyLink(notification)
-                }
+        }
+        if (notification.webUrl != null) {
+            MenuItem(R.string.notifications_menu_copy_link) {
+                onClose()
+                actions.copyLink(notification)
             }
-            if (isFollowRequest && followProgress == null) {
-                MenuItem(R.string.notifications_accept) {
-                    menuOpen = false
-                    actions.accept(notification)
-                }
-                MenuItem(R.string.notifications_reject) {
-                    menuOpen = false
-                    actions.reject(notification)
-                }
+        }
+        if (isFollowRequest && followProgress == null) {
+            MenuItem(R.string.notifications_accept) {
+                onClose()
+                actions.accept(notification)
+            }
+            MenuItem(R.string.notifications_reject) {
+                onClose()
+                actions.reject(notification)
             }
         }
     }
@@ -322,11 +341,9 @@ private fun NotificationAvatar(notification: FortNotification, onOpenActor: () -
                 modifier = Modifier
                     .size(24.dp)
                     .align(Alignment.BottomEnd)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)
                     .padding(2.dp)
-                    .clip(CircleShape)
-                    .background(badge.container),
+                    .background(badge.container, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -341,8 +358,7 @@ private fun NotificationAvatar(notification: FortNotification, onOpenActor: () -
                 modifier = Modifier
                     .size(44.dp)
                     .align(Alignment.Center)
-                    .clip(MaterialShapes.Cookie9Sided.toShape())
-                    .background(badge.container),
+                    .background(badge.container, MaterialShapes.Cookie9Sided.toShape()),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

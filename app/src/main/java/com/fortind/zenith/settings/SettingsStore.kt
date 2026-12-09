@@ -16,8 +16,12 @@ import com.fortind.zenith.media.CaptureMode
 import com.fortind.zenith.media.VideoOptions
 import com.fortind.zenith.notifications.DefaultNotificationCategories
 import com.fortind.zenith.notifications.NotificationCategory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -81,7 +85,7 @@ private val Context.settingsDataStore by preferencesDataStore(
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
-class DataStoreSettingsStore(context: Context) : SettingsStore {
+class DataStoreSettingsStore(context: Context, scope: CoroutineScope) : SettingsStore {
     private val dataStore = context.applicationContext.settingsDataStore
 
     override val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
@@ -123,7 +127,7 @@ class DataStoreSettingsStore(context: Context) : SettingsStore {
                 ?.let { saved -> SheetBackground.entries.firstOrNull { it.name == saved } }
                 ?: SheetBackground.White,
         )
-    }
+    }.distinctUntilChanged().shareIn(scope, SharingStarted.Eagerly, replay = 1)
 
     override suspend fun setInkDrawWithMouse(enabled: Boolean) {
         dataStore.edit { it[InkDrawWithMouseKey] = enabled }

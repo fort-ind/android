@@ -60,6 +60,7 @@ class EmojiRepositoryTest {
         val repository = EmojiRepository(api, { dir }, backgroundScope + UnconfinedTestDispatcher(testScheduler), clock = { 1_000L }, host = "h")
 
         repository.ensureFresh()
+        repository.awaitRefresh()
         repository.meta.first { it != null }
 
         assertEquals("https://x/neko.webp", repository.emojiUrl("neko"))
@@ -74,6 +75,7 @@ class EmojiRepositoryTest {
         val first = FakeInstanceApi()
         EmojiRepository(first, { dir }, backgroundScope + UnconfinedTestDispatcher(testScheduler), clock = { 1_000L }, host = "h").apply {
             ensureFresh()
+            awaitRefresh()
             meta.first { it != null }
         }
         File(dir, "custom-emoji.json").setLastModified(1_000L)
@@ -82,6 +84,7 @@ class EmojiRepositoryTest {
         val second = FakeInstanceApi(emojiNames = listOf("other"))
         val repository = EmojiRepository(second, { dir }, backgroundScope + UnconfinedTestDispatcher(testScheduler), clock = { 2_000L }, host = "h")
         repository.ensureFresh()
+        repository.awaitRefresh()
         repository.emojis.first { it != null }
 
         assertEquals(0, second.emojiCalls.get())
@@ -93,6 +96,7 @@ class EmojiRepositoryTest {
         val dir = folder.newFolder()
         EmojiRepository(FakeInstanceApi(), { dir }, backgroundScope + UnconfinedTestDispatcher(testScheduler), clock = { 1_000L }, host = "h").apply {
             ensureFresh()
+            awaitRefresh()
             meta.first { it != null }
         }
         File(dir, "custom-emoji.json").setLastModified(1_000L)
@@ -101,6 +105,7 @@ class EmojiRepositoryTest {
         val later = 1_000L + 7 * 60 * 60 * 1000L
         val repository = EmojiRepository(failing, { dir }, backgroundScope + UnconfinedTestDispatcher(testScheduler), clock = { later }, host = "h")
         repository.ensureFresh()
+        repository.awaitRefresh()
         repository.meta.first { it != null }
 
         assertEquals(1, failing.emojiCalls.get())

@@ -18,6 +18,8 @@ import com.fortind.zenith.timeline.NoteUser
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -168,8 +170,11 @@ class DiscoveryViewModel(
             }
             delay(suggestDebounceMs)
             val token = session.token()
-            val tags = if (text.startsWith("@")) emptyList() else suggest { people.hashtags(token, clean, TAG_SUGGESTIONS) }
-            val found = if (text.startsWith("#")) emptyList() else suggest { people.users(token, clean, PEOPLE_SUGGESTIONS) }
+            val (tags, found) = coroutineScope {
+                val tags = async { if (text.startsWith("@")) emptyList() else suggest { people.hashtags(token, clean, TAG_SUGGESTIONS) } }
+                val found = async { if (text.startsWith("#")) emptyList() else suggest { people.users(token, clean, PEOPLE_SUGGESTIONS) } }
+                tags.await() to found.await()
+            }
             _uiState.update { it.copy(suggestions = SearchSuggestions(text, tags, found)) }
         }
     }

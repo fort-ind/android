@@ -9,6 +9,8 @@ import com.fortind.zenith.net.optStringOrNull
 import com.fortind.zenith.net.optWebUrlOrNull
 import com.fortind.zenith.net.parseTimestamp
 import com.fortind.zenith.net.translateAuthError
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import com.fortind.zenith.mfm.plainDisplayName
 
@@ -82,7 +84,7 @@ class HttpModerationApi(private val http: FortHttp) : ModerationApi {
         } catch (e: HttpStatusException) {
             throw translateAuthError(e)
         }
-        return array.objects().mapNotNull { parseModerationEntry(kind, it) }
+        return withContext(Dispatchers.Default) { array.objects().mapNotNull { parseModerationEntry(kind, it) } }
     }
 
     override suspend fun mute(token: String, userId: String, expiresAtMillis: Long?) {

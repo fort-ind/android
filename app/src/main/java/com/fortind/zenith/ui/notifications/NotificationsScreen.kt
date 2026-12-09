@@ -1,5 +1,6 @@
 package com.fortind.zenith.ui.notifications
 
+import com.fortind.zenith.ui.NOT_NEAR_END
 import com.fortind.zenith.ui.login.ManualLinkCard
 import android.content.ClipData
 import android.os.Build
@@ -92,7 +93,6 @@ import com.fortind.zenith.ui.rememberNow
 import com.fortind.zenith.ui.rememberReduceMotion
 import com.fortind.zenith.ui.scrollbar
 import com.fortind.zenith.ui.verticalScrollWithBar
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import com.fortind.zenith.ui.nav.AppDestination
@@ -413,10 +413,9 @@ private fun NotificationList(
         snapshotFlow {
             val info = listState.layoutInfo
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            (lastVisible >= info.totalItemsCount - LOAD_MORE_THRESHOLD) to info.totalItemsCount
+            if (lastVisible >= info.totalItemsCount - LOAD_MORE_THRESHOLD) info.totalItemsCount else NOT_NEAR_END
         }
-            .distinctUntilChanged()
-            .filter { (nearEnd, _) -> nearEnd }
+            .filter { it != NOT_NEAR_END }
             .collect { currentOnLoadMore() }
     }
 

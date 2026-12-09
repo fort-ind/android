@@ -70,7 +70,7 @@ class HttpDriveApi(
         val body = JSONObject().put("i", token).put("limit", limit).put("folderId", folderId ?: JSONObject.NULL)
         untilId?.let { body.put("untilId", it) }
         val array = translatingAuthErrors { http.postJsonArray("/api/drive/files", body) }
-        return array.objects().mapNotNull(::parseNoteFile)
+        return withContext(Dispatchers.Default) { array.objects().mapNotNull(::parseNoteFile) }
     }
 
     override suspend fun folders(token: String, folderId: String?): List<DriveFolder> {
@@ -106,12 +106,14 @@ class HttpDriveApi(
                 payload
             }
         }
-        val json = try {
-            JSONObject(text)
-        } catch (e: JSONException) {
-            throw IOException("Malformed upload response", e)
+        val file = withContext(Dispatchers.Default) {
+            try {
+                parseNoteFile(JSONObject(text))
+            } catch (e: JSONException) {
+                throw IOException("Malformed upload response", e)
+            }
         }
-        return parseNoteFile(json) ?: throw IOException("Malformed upload response")
+        return file ?: throw IOException("Malformed upload response")
     }
 
     override suspend fun update(token: String, fileId: String, altText: String, isSensitive: Boolean) {
@@ -151,12 +153,17 @@ private class StreamingBody(
         val input: InputStream = reader.open(media.uri)
         input.source().use { source ->
             var written = 0L
+            var reportedPercent = -1L
             while (true) {
                 val read = source.read(sink.buffer, CHUNK_BYTES)
                 if (read == -1L) break
                 sink.emitCompleteSegments()
                 written += read
-                if (media.sizeBytes > 0) onProgress((written.toFloat() / media.sizeBytes).coerceAtMost(1f))
+                if (media.sizeBytes <= 0) continue
+                val percent = (written * 100 / media.sizeBytes).coerceAtMost(100)
+                if (percent == reportedPercent) continue
+                reportedPercent = percent
+                onProgress((written.toFloat() / media.sizeBytes).coerceAtMost(1f))
             }
         }
     }

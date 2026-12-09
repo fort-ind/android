@@ -73,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -348,8 +349,8 @@ class FeedViewModel(
     fun setVisibleNotes(kind: TimelineKind, noteIds: Set<String>) {
         if (kind != selected.value) return
         val items = _uiState.value.timeline(kind).items
-        visible.value = noteIds.asSequence()
-            .mapNotNull { id -> items.firstOrNull { it.id == id } }
+        visible.value = items.asSequence()
+            .filter { it.id in noteIds }
             .flatMap { it.captureIds }
             .take(MAX_CAPTURED)
             .toSet()
@@ -366,9 +367,10 @@ class FeedViewModel(
         threadJob = viewModelScope.launch {
             try {
                 coroutineScope {
+                    val pendingReplies = async { api.children(token, noteId, sinceId = null, limit = PAGE_SIZE) }
                     val note = api.show(token, noteId)
                     val ancestors = if (note.reply != null) api.conversation(token, noteId, THREAD_ANCESTORS) else emptyList()
-                    val replies = api.children(token, noteId, sinceId = null, limit = PAGE_SIZE)
+                    val replies = pendingReplies.await()
                     if (authGeneration != generation) return@coroutineScope
                     val loaded = ThreadState(
                         noteId = noteId,

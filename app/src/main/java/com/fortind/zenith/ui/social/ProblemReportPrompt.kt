@@ -57,7 +57,7 @@ internal fun ProblemReportPrompt(reports: ProblemReports, snackbarHostState: Sna
     LaunchedEffect(reports) { reports.load() }
 
     val reportTime = report?.timeMillis
-    LaunchedEffect(reportTime) {
+    if (reportTime != null) LaunchedEffect(reportTime) {
         val pending = reports.report.value?.takeUnless { it.announced } ?: return@LaunchedEffect
         reports.markAnnounced()
         val result = snackbarHostState.showSnackbar(
@@ -92,8 +92,8 @@ private fun ProblemReportDialog(report: ProblemReport, onDismiss: () -> Unit, on
     val text = remember(report, resources) { problemReportText(report, resources) }
     var copied by remember { mutableStateOf(false) }
 
-    LaunchedEffect(copied) {
-        if (copied) {
+    if (copied) {
+        LaunchedEffect(Unit) {
             delay(CopiedLabelTime)
             copied = false
         }

@@ -254,7 +254,7 @@ private fun MediaTile(
     val dragLabel = stringResource(R.string.media_drag)
     Box(
         modifier = modifier
-            .dragShadowSource(touchDrag)
+            .then(if (draggable) Modifier.dragShadowSource(touchDrag) else Modifier)
             .background(colors.surfaceContainerHighest)
             .pointerHover(icon = if (file.kind == MediaKind.Image && !hidden) Cursors.ZoomIn else PointerIcon.Hand) { hovered = it }
             .focusRequester(focus)

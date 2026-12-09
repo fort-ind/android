@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -116,7 +117,7 @@ fun AudioRow(file: NoteFile, playback: FeedPlayback, modifier: Modifier = Modifi
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val positionDescription = stringResource(R.string.note_audio_position, position, duration)
                     val sliderState = remember { SliderState() }
-                    LaunchedEffect(progress.fraction) {
+                    SideEffect(progress.fraction) {
                         if (!sliderState.isDragging) sliderState.value = progress.fraction
                     }
                     Slider(

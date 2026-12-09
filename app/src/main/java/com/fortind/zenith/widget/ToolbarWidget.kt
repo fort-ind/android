@@ -56,7 +56,7 @@ class ToolbarWidget : GlanceAppWidget() {
                 if (signedIn == null) {
                     val retry = action { scope.launch { load = load(container) } }
                     WidgetLoadError(
-                        labels = errorLabels(context),
+                        labels = remember { errorLabels(context) },
                         retry = retryTap(context, retry),
                         openApp = openAppTap(context),
                     )
@@ -64,7 +64,9 @@ class ToolbarWidget : GlanceAppWidget() {
                     val composerOptions = remember(load) {
                         WidgetIntents.composerOptions(context, (load as? WidgetLoad.Ready)?.composerSize)
                     }
-                    ToolbarWidgetContent(signedIn, toolbarLabels(context), toolbarActions(context, composerOptions))
+                    val labels = remember { toolbarLabels(context) }
+                    val actions = remember(composerOptions) { toolbarActions(context, composerOptions) }
+                    ToolbarWidgetContent(signedIn, labels, actions)
                 }
             }
         }

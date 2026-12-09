@@ -56,7 +56,7 @@ fun PersonAboutContent(detail: UserDetail, environment: NoteEnvironment, modifie
             }
         }
         detail.location?.let { AboutLine(stringResource(R.string.person_about_location), it) }
-        detail.birthday?.let(::monthAndDay)?.let { AboutLine(stringResource(R.string.person_about_birthday), it) }
+        remember(detail.birthday) { detail.birthday?.let(::monthAndDay) }?.let { AboutLine(stringResource(R.string.person_about_birthday), it) }
         if (detail.createdAtMillis > 0L) {
             val joined = remember(detail.createdAtMillis) { DateFormat.getDateInstance(DateFormat.LONG).format(Date(detail.createdAtMillis)) }
             AboutLine(stringResource(R.string.person_about_joined), joined)

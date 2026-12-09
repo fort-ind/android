@@ -35,6 +35,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,11 +136,11 @@ fun PersonPage(
     val listState = rememberSaveable(userId, saver = LazyListState.Saver) { LazyListState() }
     val status = person.status
 
-    LaunchedEffect(ui.people, userId) { ui.people.open(userId) }
-    LaunchedEffect(ui.people, userId, status) {
+    SideEffect(ui.people, userId) { ui.people.open(userId) }
+    SideEffect(ui.people, userId, status) {
         if (status == PersonStatus.Idle) ui.people.open(userId)
     }
-    LaunchedEffect(ui.people, own != null) { if (own != null) ui.people.refreshPending() }
+    SideEffect(ui.people, own != null) { if (own != null) ui.people.refreshPending() }
 
     val refresh: () -> Unit = {
         val target = ui.pageKeys.target
@@ -280,14 +281,14 @@ private fun PersonNotes(
     val tabsIndex = if (header == null) 0 else 1
 
     val listIdle = timeline.status == TimelineStatus.Idle
-    LaunchedEffect(ui.feed, key, listIdle, feed.signedIn) {
+    SideEffect(ui.feed, key, listIdle, feed.signedIn) {
         if (listIdle && (key != NoteListKey.Bookmarks || feed.signedIn)) ui.feed.loadList(key)
     }
     val pinnedIdle = feed.list(pinnedKey).status == TimelineStatus.Idle
-    LaunchedEffect(ui.feed, detail?.pinnedNotes, pinnedIdle) {
+    SideEffect(ui.feed, detail?.pinnedNotes, pinnedIdle) {
         detail?.pinnedNotes?.let { ui.feed.seedList(pinnedKey, it) }
     }
-    LaunchedEffect(ui.pageKeys.bookmarksRequested, isOwn) {
+    SideEffect(ui.pageKeys.bookmarksRequested, isOwn) {
         if (ui.pageKeys.bookmarksRequested && isOwn) {
             tab = PersonTab.Bookmarks
             ui.pageKeys.bookmarksRequested = false
@@ -467,7 +468,7 @@ fun PersonByHandlePage(
     val people by ui.people.uiState.collectAsStateWithLifecycle()
     val handle = PeopleViewModel.handleKey(username, host)
     val userId = people.handles[handle]
-    LaunchedEffect(ui.people, handle) { ui.people.openHandle(username, host) }
+    SideEffect(ui.people, handle) { ui.people.openHandle(username, host) }
     if (userId != null) {
         PersonPage(userId = userId, ui = ui, onBack = onBack, onOpenList = { kind -> onOpenList(userId, kind) })
     } else if (handle in people.failedHandles) {

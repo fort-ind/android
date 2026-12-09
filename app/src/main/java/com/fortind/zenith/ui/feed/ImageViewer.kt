@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -112,7 +113,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.offset
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.PointerType
@@ -177,7 +177,7 @@ fun ImageViewer(
     val zoomSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>().takeUnless { reduceMotion }
     val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     var chromeHidden by rememberSaveable { mutableStateOf(false) }
-    val pulled by remember(current.id) { derivedStateOf { zooms.getValue(current.id).pull > 0f } }
+    val pulled by remember(current.id, zooms) { computedStateOf { zooms.getValue(current.id).pull > 0f } }
     val chromeShown = (!chromeHidden || keyboardMode) && !pulled
     val chromeEnter = if (reduceMotion) EnterTransition.None else fadeIn()
     val chromeExit = if (reduceMotion) ExitTransition.None else fadeOut()
@@ -452,7 +452,7 @@ private fun ZoomableImage(
         val fromCenter = centroid - Offset(zoom.size.width / 2f, zoom.size.height / 2f)
         zoom.jumpTo(next, zoom.clamp((zoom.offset - fromCenter) * applied + fromCenter + panChange, next))
     }
-    val zoomed = zoom.scale > 1f
+    val zoomed by remember(zoom) { computedStateOf { zoom.scale > 1f } }
     Box(
         modifier = Modifier
             .fillMaxSize()

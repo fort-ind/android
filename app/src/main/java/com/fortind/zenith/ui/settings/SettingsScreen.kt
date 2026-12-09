@@ -88,6 +88,8 @@ import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +101,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.net.toUri
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -331,7 +335,7 @@ fun SettingsScreen(
     val searchBarState = rememberSearchBarState()
     var searchRequested by remember { mutableStateOf(false) }
 
-    LaunchedEffect(editProfileRequested) {
+    SideEffect(editProfileRequested) {
         if (editProfileRequested) scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, SettingsPage.ACCOUNT) }
     }
 
@@ -440,14 +444,19 @@ private fun SettingsList(
     val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    val query = textFieldState.text.toString().trim()
-    val entries = SettingsEntry.entries.filter {
-        it != SettingsEntry.DYNAMIC_COLOR || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
+    val labels = remember(resources, configuration) {
+        SettingsEntry.entries
+            .filter { it != SettingsEntry.DYNAMIC_COLOR || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
+            .associateWith { entry -> (listOf(entry.titleRes, entry.page.titleRes) + entry.alsoMatches).map(resources::getString) }
     }
-    val labels = entries.associateWith { entry ->
-        (listOf(entry.titleRes, entry.page.titleRes) + entry.alsoMatches).map { stringResource(it) }
+    val results by remember(labels) {
+        derivedStateOf {
+            val query = textFieldState.text.toString().trim()
+            labels.keys.filter { entry -> labels.getValue(entry).any { it.contains(query, ignoreCase = true) } }
+        }
     }
-    val results = entries.filter { entry -> labels.getValue(entry).any { it.contains(query, ignoreCase = true) } }
 
     val openFromSearch: (SettingsEntry) -> Unit = { entry ->
         onSelect(entry.page)
@@ -468,7 +477,7 @@ private fun SettingsList(
             },
             leadingIcon = { SearchLeadingIcon(searchBarState) },
             trailingIcon = {
-                if (query.isNotEmpty()) {
+                if (textFieldState.text.isNotBlank()) {
                     TooltipIconButton(
                         label = stringResource(R.string.settings_search_clear),
                         icon = Icons.Default.Close,
@@ -479,8 +488,8 @@ private fun SettingsList(
         )
     }
 
-    LaunchedEffect(searchRequested) {
-        if (searchRequested) {
+    if (searchRequested) {
+        LaunchedEffect(Unit) {
             searchBarState.animateToExpanded()
             onSearchHandled()
         }
@@ -556,7 +565,7 @@ private fun SettingsList(
 
         if (!windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)) {
             ExpandedFullScreenSearchBar(state = searchBarState, inputField = inputField) {
-                SearchResults(query = query, results = results, onOpen = openFromSearch)
+                SearchResults(query = textFieldState.text.toString().trim(), results = results, onOpen = openFromSearch)
             }
         } else {
             ExpandedDockedSearchBar(
@@ -564,7 +573,7 @@ private fun SettingsList(
                 inputField = inputField,
                 modifier = if (searchBarWidth.isSpecified) Modifier.width(searchBarWidth) else Modifier,
             ) {
-                SearchResults(query = query, results = results, onOpen = openFromSearch)
+                SearchResults(query = textFieldState.text.toString().trim(), results = results, onOpen = openFromSearch)
             }
         }
     }
@@ -600,7 +609,7 @@ private fun SearchResults(query: String, results: List<SettingsEntry>, onOpen: (
     }
     val listState = rememberLazyListState()
     LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().scrollbar(listState)) {
-        items(results, key = { it.name }) { entry ->
+        items(results, key = { it.name }, contentType = { "entry" }) { entry ->
             var hovered by remember { mutableStateOf(false) }
             ListItem(
                 onClick = { onOpen(entry) },
@@ -626,14 +635,15 @@ private fun SearchResults(query: String, results: List<SettingsEntry>, onOpen: (
 @Composable
 private fun IconBadge(page: SettingsPage) {
     val colors = MaterialTheme.colorScheme
-    val (container, content) = when (page) {
-        SettingsPage.ACCOUNT -> colors.secondaryContainer to colors.onSecondaryContainer
-        SettingsPage.APPEARANCE -> colors.primaryContainer to colors.onPrimaryContainer
-        SettingsPage.HOME -> colors.secondaryContainer to colors.onSecondaryContainer
-        SettingsPage.POSTING -> colors.tertiaryContainer to colors.onTertiaryContainer
-        SettingsPage.NOTIFICATIONS -> colors.primaryContainer to colors.onPrimaryContainer
-        SettingsPage.PEN -> colors.secondaryContainer to colors.onSecondaryContainer
-        SettingsPage.ABOUT -> colors.tertiaryContainer to colors.onTertiaryContainer
+    val container = when (page) {
+        SettingsPage.APPEARANCE, SettingsPage.NOTIFICATIONS -> colors.primaryContainer
+        SettingsPage.ACCOUNT, SettingsPage.HOME, SettingsPage.PEN -> colors.secondaryContainer
+        SettingsPage.POSTING, SettingsPage.ABOUT -> colors.tertiaryContainer
+    }
+    val content = when (page) {
+        SettingsPage.APPEARANCE, SettingsPage.NOTIFICATIONS -> colors.onPrimaryContainer
+        SettingsPage.ACCOUNT, SettingsPage.HOME, SettingsPage.PEN -> colors.onSecondaryContainer
+        SettingsPage.POSTING, SettingsPage.ABOUT -> colors.onTertiaryContainer
     }
     val polygon = when (page) {
         SettingsPage.ACCOUNT -> MaterialShapes.Flower
@@ -647,8 +657,7 @@ private fun IconBadge(page: SettingsPage) {
     Box(
         modifier = Modifier
             .size(44.dp)
-            .clip(polygon.toShape())
-            .background(container),
+            .background(container, polygon.toShape()),
         contentAlignment = Alignment.Center,
     ) {
         Icon(imageVector = page.icon, contentDescription = null, tint = content)

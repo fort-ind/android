@@ -5,6 +5,8 @@
 package com.fortind.zenith.ui.nav
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -197,9 +199,9 @@ fun AppShell(
 ) {
     val poppedOut = window.poppedOutTab != null
     val stacks = rememberAppBackStacks(window.poppedOutTab)
-    stacks.onLeaveFixedTab = window.onLeaveTab
+    SideEffect(stacks, window.onLeaveTab) { stacks.onLeaveFixedTab = window.onLeaveTab }
     val topRoute = stacks.current.lastOrNull()
-    LaunchedEffect(topRoute) { window.onTopRouteChanged(topRoute) }
+    SideEffect(topRoute) { window.onTopRouteChanged(topRoute) }
     val canPopOut = !poppedOut && WindowInsets.isCaptionBarVisible
     val app = LocalContext.current.applicationContext as ZenithApplication
     val scope = rememberCoroutineScope()
@@ -255,7 +257,7 @@ fun AppShell(
             onRequestedDestinationHandled()
         }
     }
-    LaunchedEffect(requestedThreadId) {
+    SideEffect(requestedThreadId) {
         if (requestedThreadId != null) {
             stacks.openIn(AppDestination.HOME, AppRoute.Thread(requestedThreadId))
             onRequestedThreadHandled()
@@ -308,14 +310,15 @@ fun AppShell(
         onOpenNoteId = { noteId -> stacks.push(AppRoute.Thread(noteId)) },
         onOpenScheduled = { stacks.openIn(AppDestination.PROFILE, AppRoute.Scheduled) },
     ) { ui ->
-        val feedState by ui.feed.uiState.collectAsStateWithLifecycle()
+        val feedUiState = ui.feed.uiState.collectAsStateWithLifecycle()
+        val signedIn by remember(feedUiState) { computedStateOf { feedUiState.value.signedIn } }
         val feedActive = stacks.tab == AppDestination.HOME || stacks.current.any { it is AppRoute.Thread }
         LifecycleStartEffect(ui.feed, feedActive) {
             ui.feed.setActive(feedActive)
             onStopOrDispose { ui.feed.setActive(false) }
         }
         var playbackTab by rememberSaveable { mutableStateOf(stacks.tab) }
-        LaunchedEffect(stacks.tab) {
+        SideEffect(stacks.tab) {
             if (stacks.tab != playbackTab) {
                 playbackTab = stacks.tab
                 ui.playback.stop()
@@ -329,7 +332,7 @@ fun AppShell(
             }
         }
         val openThreadId = stacks.openThreadId
-        LaunchedEffect(openThreadId) {
+        SideEffect(openThreadId) {
             if (openThreadId != null) ui.feed.openThread(openThreadId) else ui.feed.closeThread()
         }
 
@@ -486,7 +489,7 @@ fun AppShell(
                     RailSecondaryItem(R.string.nav_hashtags, Icons.Default.Tag, "nav:hashtags", suiteType) {
                         stacks.openIn(AppDestination.HOME, AppRoute.Hashtags)
                     }
-                    if (feedState.signedIn) {
+                    if (signedIn) {
                         RailSecondaryItem(R.string.nav_bookmarks, Icons.Default.BookmarkBorder, "nav:bookmarks", suiteType) {
                             ui.pageKeys.bookmarksRequested = true
                             stacks.showRoot(AppDestination.PROFILE)
@@ -520,7 +523,7 @@ fun AppShell(
                         if (showSideColumn) {
                             SideColumn(
                                 notifications = notificationsViewModel,
-                                showNotifications = feedState.signedIn && stacks.tab != AppDestination.NOTIFICATIONS,
+                                showNotifications = signedIn && stacks.tab != AppDestination.NOTIFICATIONS,
                                 discovery = ui.discovery,
                                 snackbar = ui.snackbar,
                                 onOpenTag = { tag -> stacks.openTag(tag, app.container.launcherShortcuts) },
@@ -726,7 +729,9 @@ private fun TabNavDisplay(
     val reduceMotion = rememberReduceMotion()
     val sharedScope = LocalSharedTransitionScope.current.takeIf { !reduceMotion }
     val shortcuts = (LocalContext.current.applicationContext as ZenithApplication).container.launcherShortcuts
-    val people by ui.people.uiState.collectAsStateWithLifecycle()
+    val peopleUiState = ui.people.uiState.collectAsStateWithLifecycle()
+    val myUserId by remember(peopleUiState) { computedStateOf { peopleUiState.value.myUserId } }
+    val handles by remember(peopleUiState) { computedStateOf { peopleUiState.value.handles } }
     val personLayout = rememberPersonLayout()
     val browseGames = { stacks.select(AppDestination.GAMES) }
     val seeAllFavorites = {
@@ -738,8 +743,8 @@ private fun TabNavDisplay(
             val listRoute = stacks.stack(tab).lastOrNull { it.isListPane }
             val personUserId = when (listRoute) {
                 is AppRoute.Person -> listRoute.userId
-                is AppRoute.PersonHandle -> people.handles[PeopleViewModel.handleKey(listRoute.username, listRoute.host)]
-                AppRoute.Profile -> people.myUserId
+                is AppRoute.PersonHandle -> handles[PeopleViewModel.handleKey(listRoute.username, listRoute.host)]
+                AppRoute.Profile -> myUserId
                 else -> null
             }
             when {
@@ -832,7 +837,7 @@ private fun TabNavDisplay(
                             viewModel = notificationsViewModel,
                             onOpenNote = { noteId -> stacks.push(AppRoute.Thread(noteId)) },
                             onOpenPerson = { userId ->
-                                if (userId == people.myUserId) {
+                                if (userId == myUserId) {
                                     stacks.select(AppDestination.PROFILE)
                                 } else {
                                     stacks.push(AppRoute.Person(userId))
@@ -843,7 +848,7 @@ private fun TabNavDisplay(
                 }
                 AppRoute.Profile -> NavEntry(
                     key = route,
-                    metadata = if (people.myUserId != null) personMetadata else emptyMap(),
+                    metadata = if (myUserId != null) personMetadata else emptyMap(),
                 ) {
                     EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         ProfileScreen(

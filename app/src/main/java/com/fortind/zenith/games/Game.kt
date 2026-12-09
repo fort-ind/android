@@ -6,6 +6,7 @@ import java.net.URISyntaxException
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.xml.parsers.DocumentBuilderFactory
 
 enum class GameCategory(val pathPrefix: String) {
@@ -71,10 +72,11 @@ private fun String.isAllDigits() = isNotEmpty() && all { it.isDigit() }
 
 private val titleCollator: Collator = Collator.getInstance(Locale.ROOT).apply { strength = Collator.SECONDARY }
 
-fun sortGames(games: List<Game>): List<Game> =
+fun sortGames(games: List<Game>): List<Game> = synchronized(titleCollator) {
     games.sortedWith { a, b ->
         titleCollator.compare(a.title, b.title).takeIf { it != 0 } ?: a.category.compareTo(b.category)
     }
+}
 
 fun sectionLetter(title: String): String {
     val first = stripMarks(title.take(1)).firstOrNull() ?: return "#"
@@ -88,7 +90,7 @@ fun searchGames(games: List<Game>, query: String): List<Game> {
     val needle = searchWords(query).joinToString("")
     if (needle.isEmpty()) return emptyList()
     return games
-        .mapNotNull { game -> matchRank(searchWords(game.title), needle)?.let { it to game } }
+        .mapNotNull { game -> matchRank(titleWords(game.title), needle)?.let { it to game } }
         .sortedBy { it.first }
         .map { it.second }
 }
@@ -104,8 +106,14 @@ private fun matchRank(words: List<String>, needle: String): Int? {
     return if (needle in joined) 2 else null
 }
 
+private val WordSeparators = Regex("[^\\p{L}\\p{N}]+")
+private val CombiningMarks = Regex("\\p{M}+")
+private val TitleWords = ConcurrentHashMap<String, List<String>>()
+
+private fun titleWords(title: String): List<String> = TitleWords.getOrPut(title) { searchWords(title) }
+
 private fun searchWords(text: String): List<String> =
-    stripMarks(text).lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+    stripMarks(text).lowercase(Locale.ROOT).split(WordSeparators).filter { it.isNotEmpty() }
 
 private fun stripMarks(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+    Normalizer.normalize(text, Normalizer.Form.NFD).replace(CombiningMarks, "")

@@ -26,11 +26,11 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -197,7 +197,7 @@ fun rememberNoteActionKit(): NoteActionKit {
     }
 }
 
-val LocalNoteActionKit = compositionLocalOf<NoteActionKit?> { null }
+val LocalNoteActionKit = staticCompositionLocalOf<NoteActionKit?> { null }
 
 @Immutable
 private class BarOverlay(val cell: Int, val rect: IntRect, val tip: Boolean)
@@ -485,13 +485,17 @@ private class ActionBarNode(element: ActionBarElement) : DelegatingNode(), Layou
         ),
     )
 
+    override val shouldAutoInvalidate: Boolean
+        get() = false
+
     fun update(element: ActionBarElement) {
         val previous = spec
         spec = element
         if (previous.noteId == element.noteId && !element.reduceMotion) animateChange(previous, element)
-        invalidateMeasurement()
+        val countsChanged = previous.kit !== element.kit || previous.replies != element.replies || previous.renotes != element.renotes
+        if (countsChanged) invalidateMeasurement()
+        if (countsChanged || previous.renoted != element.renoted) invalidateSemantics()
         invalidateDraw()
-        invalidateSemantics()
     }
 
     private fun animateChange(previous: ActionBarElement, next: ActionBarElement) {
@@ -634,8 +638,12 @@ private class ActionBarNode(element: ActionBarElement) : DelegatingNode(), Layou
                 else -> spec.kit.more
             }
             val popped = if (cell == popCell) pop.value else 1f
-            scale(popped, Offset(glyphX + glyph / 2f, size.height / 2f)) {
+            if (popped == 1f) {
                 with(painter) { draw(glyphX, top, glyph, tone) }
+            } else {
+                scale(popped, Offset(glyphX + glyph / 2f, size.height / 2f)) {
+                    with(painter) { draw(glyphX, top, glyph, tone) }
+                }
             }
             text?.let {
                 val textX = if (rtl) glyphX - gap - it.size.width else glyphX + glyph + gap

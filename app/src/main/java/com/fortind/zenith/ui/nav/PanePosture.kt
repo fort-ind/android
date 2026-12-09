@@ -21,7 +21,7 @@ internal fun shellPaneDirective(info: WindowAdaptiveInfo): PaneScaffoldDirective
     }
 
 @Immutable
-internal class PaneSetup(
+internal data class PaneSetup(
     val directive: PaneScaffoldDirective,
     val expansion: PaneExpansionState,
     val detailCollapsed: Boolean,

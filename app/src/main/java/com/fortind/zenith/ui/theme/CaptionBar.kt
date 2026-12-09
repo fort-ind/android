@@ -4,14 +4,14 @@ import android.os.Build
 import android.view.WindowInsetsController
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 
 @Composable
 internal fun SyncCaptionBar(darkTheme: Boolean) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
     val window = LocalActivity.current?.window ?: return
-    LaunchedEffect(window, darkTheme) {
-        val controller = window.insetsController ?: return@LaunchedEffect
+    SideEffect(window, darkTheme) {
+        val controller = window.insetsController ?: return@SideEffect
         val mask = WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or
             WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS
         val appearance = WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND or

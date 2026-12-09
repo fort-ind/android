@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface SessionState {
@@ -31,6 +33,11 @@ class UserSessionService(
     private val _state = MutableStateFlow<SessionState>(SessionState.Restoring)
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
+    private val tokenLock = Mutex()
+
+    @Volatile
+    private var cachedToken: String? = null
+
     private val _credentialsVersion = MutableStateFlow(0)
     val credentialsVersion: StateFlow<Int> = _credentialsVersion.asStateFlow()
 
@@ -49,7 +56,7 @@ class UserSessionService(
     }
 
     suspend fun restore() {
-        val token = withContext(Dispatchers.IO) { tokenStore.read() }
+        val token = token()
         if (token == null) {
             _state.value = SessionState.SignedOut
             accountIds.clear()
@@ -58,7 +65,7 @@ class UserSessionService(
         _state.value = try {
             SessionState.SignedIn(userApi.fetchCurrentUser(token))
         } catch (_: TokenRejectedException) {
-            withContext(Dispatchers.IO) { tokenStore.clear() }
+            forgetToken()
             SessionState.SignedOut
         } catch (_: IOException) {
             SessionState.SignedIn(user = null)
@@ -78,7 +85,10 @@ class UserSessionService(
 
     suspend fun signIn(token: String) {
         val user = userApi.fetchCurrentUser(token)
-        withContext(Dispatchers.IO) { tokenStore.write(token) }
+        tokenLock.withLock {
+            withContext(Dispatchers.IO) { tokenStore.write(token) }
+            cachedToken = token
+        }
         scopeStamps.grant(FortInstance.SCOPES.toSet())
         _credentialsVersion.update { it + 1 }
         _state.value = SessionState.SignedIn(user)
@@ -112,13 +122,22 @@ class UserSessionService(
     }
 
     suspend fun signOut() {
-        withContext(Dispatchers.IO) { tokenStore.clear() }
+        forgetToken()
         _state.value = SessionState.SignedOut
         _credentialsVersion.update { it + 1 }
         accountIds.clear()
     }
 
-    suspend fun token(): String? = withContext(Dispatchers.IO) { tokenStore.read() }
+    suspend fun token(): String? = cachedToken ?: tokenLock.withLock {
+        cachedToken ?: withContext(Dispatchers.IO) { tokenStore.read() }.also { cachedToken = it }
+    }
+
+    private suspend fun forgetToken() {
+        tokenLock.withLock {
+            withContext(Dispatchers.IO) { tokenStore.clear() }
+            cachedToken = null
+        }
+    }
 
     suspend fun accountId(): String? = when (val current = _state.value) {
         is SessionState.SignedIn -> current.user?.id ?: accountIds.read()

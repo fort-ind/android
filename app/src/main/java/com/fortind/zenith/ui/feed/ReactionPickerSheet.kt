@@ -193,12 +193,12 @@ private fun ReactionPickerContent(
     val custom = remember(emojis, allowSensitive) {
         emojis?.emojis?.filter { !it.restricted && (allowSensitive || !it.isSensitive) }.orEmpty()
     }
-    val customNames = remember(custom) { custom.mapTo(HashSet()) { it.name } }
-    val results = remember(query, custom, unicode) {
+    val customIndex = remember(custom) { EmojiIndex(custom) }
+    val results = remember(query, customIndex, unicode) {
         if (query.isBlank()) {
             emptyList()
         } else {
-            EmojiIndex(custom).search(query).map { PickerEntry.Custom(it) } +
+            customIndex.search(query).map { PickerEntry.Custom(it) } +
                 unicode.search(query).map { PickerEntry.Unicode(it.emoji, it.name) }
         }
     }
@@ -207,6 +207,8 @@ private fun ReactionPickerContent(
     LaunchedEffect(hasKeyboard) { if (hasKeyboard) focusRequester.requestFocus() }
     val recentLabel = stringResource(R.string.picker_recent)
     val otherLabel = stringResource(R.string.picker_other)
+    val recentEntries = remember(recent, emojis) { recent.map { reaction -> recentEntry(reaction, emojis) } }
+    val sections = remember(emojis, custom, unicode, otherLabel) { pickerSections(emojis, custom, unicode, otherLabel) }
     val pick = { reaction: String ->
         onPick(reaction)
         onDismiss()
@@ -258,7 +260,7 @@ private fun ReactionPickerContent(
         ) {
             if (query.isNotBlank()) {
                 if (results.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty", contentType = "empty") {
                         Text(
                             stringResource(R.string.picker_no_results),
                             style = MaterialTheme.typography.bodyMedium,
@@ -270,22 +272,35 @@ private fun ReactionPickerContent(
                 entries("results", results, environment, pick)
                 return@LazyVerticalGrid
             }
-            if (recent.isNotEmpty()) {
+            if (recentEntries.isNotEmpty()) {
                 header("recent", recentLabel)
-                entries("recent", recent.map { reaction -> recentEntry(reaction, emojis) }, environment, pick)
+                entries("recent", recentEntries, environment, pick)
             }
-            emojis?.categories?.forEach { (category, list) ->
-                val visible = list.filter { it.name in customNames }
-                if (visible.isEmpty()) return@forEach
-                header("custom:$category", category ?: otherLabel)
-                entries("custom:$category", visible.map { PickerEntry.Custom(it) }, environment, pick)
-            }
-            unicode.forEach { group ->
-                header("unicode:${group.name}", group.name)
-                entries("unicode:${group.name}", group.emoji.map { PickerEntry.Unicode(it.emoji, it.name) }, environment, pick)
+            sections.forEach { section ->
+                header(section.key, section.title)
+                entries(section.key, section.entries, environment, pick)
             }
         }
     }
+}
+
+private class PickerSection(val key: String, val title: String, val entries: List<PickerEntry>)
+
+private fun pickerSections(
+    emojis: EmojiIndex?,
+    custom: List<CustomEmoji>,
+    unicode: List<UnicodeEmojiGroup>,
+    otherLabel: String,
+): List<PickerSection> {
+    val customNames = custom.mapTo(HashSet()) { it.name }
+    val customSections = emojis?.categories.orEmpty().mapNotNull { (category, list) ->
+        val visible = list.filter { it.name in customNames }
+        if (visible.isEmpty()) null else PickerSection("custom:$category", category ?: otherLabel, visible.map { PickerEntry.Custom(it) })
+    }
+    val unicodeSections = unicode.map { group ->
+        PickerSection("unicode:${group.name}", group.name, group.emoji.map { PickerEntry.Unicode(it.emoji, it.name) })
+    }
+    return customSections + unicodeSections
 }
 
 private fun recentEntry(reaction: String, emojis: EmojiIndex?): PickerEntry {

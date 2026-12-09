@@ -22,7 +22,7 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -124,7 +124,7 @@ private fun ProfileCard(
     actions: PeopleActions,
     onOpen: (NoteUser) -> Unit,
 ) {
-    LaunchedEffect(people, user.id) {
+    SideEffect(people, user.id) {
         people.seed(user)
         people.open(user.id)
     }
@@ -230,7 +230,7 @@ private fun CardCount(text: String) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ReactorsCard(key: ReactorsKey, feed: FeedViewModel, environment: NoteEnvironment, onOpen: (NoteUser) -> Unit) {
-    LaunchedEffect(feed, key) { feed.loadReactors(key) }
+    SideEffect(feed, key) { feed.loadReactors(key) }
     val all by feed.reactors.collectAsStateWithLifecycle()
     val preview = all[key] ?: ReactorsPreview(loading = true)
     Column(

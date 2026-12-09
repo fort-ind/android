@@ -6,6 +6,8 @@ import com.fortind.zenith.net.HttpStatusException
 import com.fortind.zenith.net.translateAuthError
 import com.fortind.zenith.net.translatingAuthErrors
 import com.fortind.zenith.people.RequestAnswerResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,7 +42,8 @@ class HttpNotificationsApi(private val http: FortHttp) : NotificationsApi {
             .put("markAsRead", false)
         untilId?.let { body.put("untilId", it) }
         types?.let { body.put("includeTypes", JSONArray(it.map(NotificationType::apiName))) }
-        return parseNotifications(translatingAuthErrors { http.postJsonArray("/api/i/notifications", body) })
+        val array = translatingAuthErrors { http.postJsonArray("/api/i/notifications", body) }
+        return withContext(Dispatchers.Default) { parseNotifications(array) }
     }
 
     override suspend fun unreadCount(token: String): Int =

@@ -225,10 +225,9 @@ private fun ComposerDialog(
     val cameraMode by viewModel.cameraMode.collectAsStateWithLifecycle()
     val cameraVideoOptions by viewModel.cameraVideoOptions.collectAsStateWithLifecycle()
     var cameraSettings by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(overlay) {
+    SideEffect(overlay) {
         if (overlay != OVERLAY_CAMERA) cameraSettings = false
     }
-    val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val requestClose: () -> Unit = {
         when {
             inkState != null -> ink.requestCancel()
@@ -314,7 +313,7 @@ private fun ComposerDialog(
         LaunchedEffect(overlayOpen) { if (overlayOpen) focusManager.clearFocus() }
         val dialogView = LocalView.current
         val darkTheme = isThemeDark()
-        SideEffect {
+        SideEffect(dialogView, darkTheme, floating) {
             (dialogView.parent as? DialogWindowProvider)?.window?.let { window ->
                 WindowCompat.getInsetsController(window, dialogView).apply {
                     isAppearanceLightStatusBars = !darkTheme && !floating
@@ -333,7 +332,7 @@ private fun ComposerDialog(
             when {
                 overlayOpen && overlayFocus.enterFrom(event) -> true
                 event.key == Key.Escape -> {
-                    if (!overlayOpen && suggestions != null) viewModel.dismissSuggestions() else requestClose()
+                    if (!overlayOpen && viewModel.suggestions.value != null) viewModel.dismissSuggestions() else requestClose()
                     true
                 }
                 event.key == Key.Enter && (event.isCtrlPressed || event.isMetaPressed) && !overlayOpen -> {
@@ -431,9 +430,10 @@ private fun ComposerDialog(
                     onCustom = { overlay = OVERLAY_POLL_DATE },
                     onDismiss = { overlay = "" },
                 )
+                val sheetNow = remember(overlay) { viewModel.now() }
                 PollDateSheet(
                     visible = overlay == OVERLAY_POLL_DATE,
-                    nowMillis = viewModel.now(),
+                    nowMillis = sheetNow,
                     onChoose = {
                         overlay = ""
                         viewModel.setPollEndsAt(it)
@@ -449,7 +449,7 @@ private fun ComposerDialog(
                 )
                 ScheduleDateSheet(
                     visible = overlay == OVERLAY_SCHEDULE_DATE,
-                    nowMillis = viewModel.now(),
+                    nowMillis = sheetNow,
                     poll = { viewModel.pollDraft(state) },
                     onChoose = {
                         overlay = ""
@@ -460,7 +460,7 @@ private fun ComposerDialog(
                 state.drive?.let { picker ->
                     DrivePickerOverlay(
                         picker = picker,
-                        attachedIds = state.attachments.mapNotNullTo(HashSet()) { it.remote?.id },
+                        attachedIds = remember(state.attachments) { state.attachments.mapNotNullTo(HashSet()) { it.remote?.id } },
                         slots = MAX_ATTACHMENTS - state.attachments.size,
                         viewModel = viewModel,
                         onClose = viewModel::closeDrive,

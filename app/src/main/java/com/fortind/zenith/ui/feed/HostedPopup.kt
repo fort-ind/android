@@ -6,13 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
 import kotlin.math.roundToInt
 
-val LocalHostedPopups = compositionLocalOf<HostedPopups?> { null }
+val LocalHostedPopups = staticCompositionLocalOf<HostedPopups?> { null }
 
 @Stable
 class PopupAnchor {
@@ -90,16 +90,17 @@ fun Modifier.hostedPopupAnchor(anchor: PopupAnchor): Modifier = onPlaced {
 
 @Composable
 fun HostedPopup(anchor: PopupAnchor, open: Boolean, content: @Composable () -> Unit) {
+    if (!open) return
     val host = LocalHostedPopups.current
     if (host == null) {
-        if (open) content()
+        content()
     } else {
-        HostedPopupEntry(host, anchor, open, content)
+        HostedPopupEntry(host, anchor, content)
     }
 }
 
 @Composable
-private fun HostedPopupEntry(host: HostedPopups, anchor: PopupAnchor, open: Boolean, content: @Composable () -> Unit) {
+private fun HostedPopupEntry(host: HostedPopups, anchor: PopupAnchor, content: @Composable () -> Unit) {
     val owner = remember { Any() }
     DisposableEffect(host, owner, anchor) {
         onDispose {
@@ -108,13 +109,8 @@ private fun HostedPopupEntry(host: HostedPopups, anchor: PopupAnchor, open: Bool
         }
     }
     SideEffect {
-        if (open) {
-            host.show(owner, anchor, content)
-            anchor.moved = { host.move(owner, anchor) }
-        } else {
-            anchor.moved = null
-            host.clear(owner)
-        }
+        host.show(owner, anchor, content)
+        anchor.moved = { host.move(owner, anchor) }
     }
 }
 

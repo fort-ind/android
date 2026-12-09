@@ -28,7 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +74,7 @@ fun ProfileScreen(
     val scheduledState by scheduled.uiState.collectAsStateWithLifecycle()
     var confirmingLogout by rememberSaveable { mutableStateOf(false) }
     val scheduledIdle = scheduledState.status == ScheduledStatus.Idle
-    LaunchedEffect(scheduled, scheduledIdle) { if (scheduledIdle) scheduled.load() }
+    SideEffect(scheduled, scheduledIdle) { if (scheduledIdle) scheduled.load() }
     val own = remember(onEditProfile, onOpenScheduled, scheduledState.count, scheduledState.max) {
         OwnProfileActions(
             onEditProfile = onEditProfile,
@@ -87,7 +87,7 @@ fun ProfileScreen(
 
     when (val current = state) {
         is ProfileUiState.Loaded -> {
-            LaunchedEffect(ui.people, current.user) { ui.people.refresh(current.user.id) }
+            SideEffect(ui.people, current.user) { ui.people.refresh(current.user.id) }
             PersonPage(
                 userId = current.user.id,
                 ui = ui,

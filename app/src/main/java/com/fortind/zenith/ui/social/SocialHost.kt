@@ -1,10 +1,13 @@
 package com.fortind.zenith.ui.social
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.computedStateOf
 import com.fortind.zenith.ZenithApplication
 import com.fortind.zenith.composer.SharedContent
 import com.fortind.zenith.shortcuts.LauncherShortcut
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import com.fortind.zenith.ui.nav.parseNoteLink
+import com.fortind.zenith.ui.theme.LocalAppSettings
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.Flow
@@ -14,7 +17,6 @@ import com.fortind.zenith.window.WindowEvent
 import com.fortind.zenith.window.ComposerWindowTarget
 import com.fortind.zenith.window.AppWindows
 import com.fortind.zenith.settings.WindowSizeDp
-import com.fortind.zenith.settings.AppSettings
 import com.fortind.zenith.AppContainer
 import androidx.compose.foundation.layout.isCaptionBarVisible
 import androidx.compose.foundation.layout.WindowInsets
@@ -381,8 +383,8 @@ fun SocialHost(
     val openScheduled by rememberUpdatedState(onOpenScheduled)
     ComposerEventsEffect(composerViewModel, feedViewModel, scheduledViewModel, snackbarHostState) { openScheduled() }
     ComposerWindowEventsEffect(composerWindows, snackbarHostState) { openScheduled() }
-    LaunchedEffect(requestedReplyId) {
-        val noteId = requestedReplyId ?: return@LaunchedEffect
+    if (requestedReplyId != null) LaunchedEffect(requestedReplyId) {
+        val noteId = requestedReplyId
         val note = withTimeoutOrNull(REPLY_NOTE_WAIT_MS) {
             feedViewModel.uiState.map { state -> state.thread?.takeIf { it.noteId == noteId }?.note }.filterNotNull().first()
         }
@@ -391,11 +393,12 @@ fun SocialHost(
     }
 
     val viewerShown = viewerNoteId != null
-    val composerState by composerViewModel.uiState.collectAsStateWithLifecycle()
+    val composerUiState = composerViewModel.uiState.collectAsStateWithLifecycle()
+    val composerClosed by remember(composerUiState) { computedStateOf { composerUiState.value == null } }
     val dropToPost = rememberDropToPost(
         activity = LocalActivity.current,
         reader = container.mediaReader,
-        enabled = feed.signedIn && !viewerShown && composerState == null,
+        enabled = feed.signedIn && !viewerShown && composerClosed,
         onMedia = { uris -> composerViewModel.open(ComposerTarget.NewPost, null, shared = SharedContent("", caretAtStart = false, uris = uris)) },
     )
     val hostedPopups = remember { HostedPopups() }
@@ -440,7 +443,7 @@ fun SocialHost(
                     val uriHandler = LocalUriHandler.current
                     val heroSource = remember(request) { motion.imageSource }
                     val returnFocus = remember(request) { motion.returnFocus }
-                    LaunchedEffect(images.isEmpty()) { if (images.isEmpty() && transition.targetState == EnterExitState.Visible) closeViewer() }
+                    SideEffect(images.isEmpty()) { if (images.isEmpty() && transition.targetState == EnterExitState.Visible) closeViewer() }
                     ImageViewer(
                         files = images,
                         initialIndex = request.index,
@@ -884,8 +887,8 @@ private class ComposerWindows(
     private val events: WindowLink,
     val windowId: String,
 ) {
-    var available by mutableStateOf(false)
-    var size by mutableStateOf<WindowSizeDp?>(null)
+    var available = false
+    var size: WindowSizeDp? = null
 
     val postedHere: Flow<WindowEvent.NotePosted> =
         events.fromOtherWindows.filterIsInstance<WindowEvent.NotePosted>().filter { it.openerWindowId == windowId }
@@ -908,9 +911,12 @@ private fun rememberComposerWindows(container: AppContainer): ComposerWindows {
     val activity = LocalActivity.current
     val windowId = rememberSaveable { UUID.randomUUID().toString() }
     val windows = remember(activity, windowId) { ComposerWindows(activity, container.windowEvents.link(Any()), windowId) }
-    val settings by container.settingsStore.settings.collectAsStateWithLifecycle<AppSettings?>(initialValue = null)
-    windows.available = WindowInsets.isCaptionBarVisible
-    windows.size = settings?.composerWindowSize
+    val available = WindowInsets.isCaptionBarVisible
+    val size = LocalAppSettings.current.composerWindowSize
+    SideEffect(windows, available, size) {
+        windows.available = available
+        windows.size = size
+    }
     return windows
 }
 

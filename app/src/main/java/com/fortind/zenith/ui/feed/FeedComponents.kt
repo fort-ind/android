@@ -207,7 +207,7 @@ fun NewPostsPill(
             icon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
             text = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val authors = pending.map { it.user }.distinctBy { it.id }.take(3)
+                    val authors = remember(pending) { pending.asSequence().map { it.user }.distinctBy { it.id }.take(3).toList() }
                     if (authors.isNotEmpty()) {
                         Box {
                             authors.forEachIndexed { index, user ->

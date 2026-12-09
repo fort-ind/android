@@ -15,6 +15,12 @@ private const val WEBP_CANVAS_OFFSET = 24
 private const val PNG_WIDTH_OFFSET = 16
 private const val PNG_HEIGHT_OFFSET = 20
 
+const val ANIMATED_SIGNATURE_BYTES = 12
+
+fun hasAnimatedSignature(prefix: ByteArray, webpPossible: Boolean): Boolean =
+    prefix.startsWith(PNG_SIGNATURE, 0) ||
+        (webpPossible && prefix.size >= ANIMATED_SIGNATURE_BYTES && prefix.startsWith(RIFF, 0) && prefix.startsWith(WEBP, 8))
+
 fun detectAnimatedFormat(header: ByteArray): AnimatedFormat? = when {
     isAnimatedWebP(header) -> AnimatedFormat.WebP
     isAnimatedPng(header) -> AnimatedFormat.Png

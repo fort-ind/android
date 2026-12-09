@@ -10,8 +10,11 @@ import com.fortind.zenith.net.strings
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,25 +48,33 @@ const val DEFAULT_MAX_FILE_SIZE_BYTES = 25L * 1024 * 1024
 const val DEFAULT_MAX_ALT_TEXT_LENGTH = 1500
 
 class EmojiIndex(val emojis: List<CustomEmoji>) {
-    private val byName: Map<String, CustomEmoji> = emojis.associateBy { it.name }
+    private val byName: Map<String, CustomEmoji> by lazy { emojis.associateBy { it.name } }
+
+    private val searchNames: List<List<String>> by lazy {
+        emojis.map { emoji -> listOf(emoji.name.lowercase()) + emoji.aliases.map { it.lowercase() } }
+    }
 
     val names: Set<String> get() = byName.keys
 
-    val categories: List<Pair<String?, List<CustomEmoji>>> =
+    val categories: List<Pair<String?, List<CustomEmoji>>> by lazy {
         emojis.groupBy { it.category }.toList().sortedWith(compareBy({ it.first == null }, { it.first?.lowercase() }))
+    }
 
     operator fun get(name: String): CustomEmoji? = byName[name]
 
     fun search(query: String, limit: Int = 60): List<CustomEmoji> {
         val needle = query.trim().trim(':').lowercase()
-        if (needle.isEmpty()) return emptyList()
-        val prefix = mutableListOf<CustomEmoji>()
-        val partial = mutableListOf<CustomEmoji>()
-        emojis.forEach { emoji ->
-            val names = sequenceOf(emoji.name) + emoji.aliases.asSequence()
-            when {
-                names.any { it.lowercase().startsWith(needle) } -> prefix += emoji
-                names.any { needle in it.lowercase() } -> partial += emoji
+        if (needle.isEmpty() || limit <= 0) return emptyList()
+        val names = searchNames
+        val prefix = ArrayList<CustomEmoji>()
+        val partial = ArrayList<CustomEmoji>()
+        for (index in emojis.indices) {
+            val candidates = names[index]
+            if (candidates.any { it.startsWith(needle) }) {
+                prefix += emojis[index]
+                if (prefix.size == limit) break
+            } else if (partial.size < limit && candidates.any { needle in it }) {
+                partial += emojis[index]
             }
         }
         return (prefix + partial).take(limit)
@@ -136,27 +147,47 @@ class EmojiRepository(
     override val meta: StateFlow<InstanceMeta?> = _meta.asStateFlow()
 
     private val refreshing = AtomicBoolean(false)
+    @Volatile private var refreshJob: Job? = null
+    private val emojisFetchedAt = AtomicLong(NEVER)
+    private val metaFetchedAt = AtomicLong(NEVER)
 
     override fun ensureFresh() {
         if (!refreshing.compareAndSet(false, true)) return
-        scope.launch {
+        refreshJob = scope.launch {
             try {
-                refresh(EMOJI_FILE, api::emojis) { _emojis.value = parseEmojiIndex(it) }
-                refresh(META_FILE, api::meta) { _meta.value = parseInstanceMeta(it) }
+                coroutineScope {
+                    launch { refresh(EMOJI_FILE, emojisFetchedAt, { _emojis.value != null }, api::emojis) { _emojis.value = parseEmojiIndex(it) } }
+                    launch { refresh(META_FILE, metaFetchedAt, { _meta.value != null }, api::meta) { _meta.value = parseInstanceMeta(it) } }
+                }
             } finally {
                 refreshing.set(false)
             }
         }
     }
 
+    internal suspend fun awaitRefresh() {
+        refreshJob?.join()
+    }
+
     override fun emojiUrl(name: String): String = _emojis.value?.get(name)?.url ?: "https://$host/emoji/$name.webp"
 
-    private suspend fun refresh(fileName: String, fetch: suspend () -> JSONObject, apply: (JSONObject) -> Unit) {
+    private suspend fun refresh(
+        fileName: String,
+        fetchedAt: AtomicLong,
+        loaded: () -> Boolean,
+        fetch: suspend () -> JSONObject,
+        apply: (JSONObject) -> Unit,
+    ) {
+        if (loaded() && !isStale(fetchedAt.get())) return
         val file = withContext(Dispatchers.IO) { File(cacheDir(), fileName) }
-        val cached = withContext(Dispatchers.IO) { read(file) }
-        if (cached != null) apply(cached)
-        val stale = cached == null || clock() - file.lastModified() > TTL_MS
-        if (!stale) return
+        if (!loaded()) {
+            val (cached, modified) = withContext(Dispatchers.IO) { read(file) to file.lastModified() }
+            if (cached != null) {
+                apply(cached)
+                fetchedAt.set(modified)
+                if (!isStale(modified)) return
+            }
+        }
         val fresh = try {
             fetch()
         } catch (_: IOException) {
@@ -164,7 +195,10 @@ class EmojiRepository(
         }
         withContext(Dispatchers.IO) { write(file, fresh) }
         apply(fresh)
+        fetchedAt.set(clock())
     }
+
+    private fun isStale(fetchedAt: Long): Boolean = fetchedAt == NEVER || clock() - fetchedAt > TTL_MS
 
     private fun read(file: File): JSONObject? = try {
         if (file.exists()) JSONObject(file.readText()) else null
@@ -192,5 +226,6 @@ class EmojiRepository(
         const val EMOJI_FILE = "custom-emoji.json"
         const val META_FILE = "instance-meta.json"
         const val TTL_MS = 6 * 60 * 60 * 1000L
+        const val NEVER = Long.MIN_VALUE
     }
 }

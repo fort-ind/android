@@ -107,6 +107,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -248,17 +249,15 @@ fun CameraCaptureOverlay(
     var postview by remember { mutableStateOf<ImageBitmap?>(null) }
     var screenFlash by remember { mutableStateOf<ImageCapture.ScreenFlash?>(null) }
     var focusSpot by remember { mutableStateOf<FocusSpot?>(null) }
-    var focusSerial by remember { mutableIntStateOf(0) }
     var exposureOpen by remember { mutableStateOf(false) }
     var exposurePinned by remember { mutableStateOf(false) }
     var exposureTouches by remember { mutableIntStateOf(0) }
     var exposureIndex by remember { mutableIntStateOf(0) }
     val exposureInteraction = remember { MutableInteractionSource() }
     var nightHint by remember { mutableStateOf(false) }
-    var zoomJob by remember { mutableStateOf<Job?>(null) }
     var rootTop by remember { mutableFloatStateOf(0f) }
     var rootHeight by remember { mutableIntStateOf(0) }
-    var panelWasOpen by remember { mutableStateOf(false) }
+    val scratch = remember { CameraScratch() }
     val activity = LocalActivity.current
     val rearDisplay = remember(context) { (context.applicationContext as ZenithApplication).container.rearDisplay }
     val rearState by rearDisplay.state.collectAsStateWithLifecycle(RearDisplayState.Unsupported)
@@ -301,15 +300,16 @@ fun CameraCaptureOverlay(
             else -> {
                 val index = cameraIndex
                 val selector = cameras[index].selector
-                val extensions = loadExtensions(context, provider)
-                extensionsManager = extensions
-                val offered = offeredCaptureModes { mode ->
-                    extensions != null &&
-                        (index to mode) !in brokenModes &&
-                        extensions.isExtensionAvailable(selector, mode.extensionMode())
+                val extensions = if (videoMode) null else loadExtensions(context, provider)
+                if (!videoMode) {
+                    extensionsManager = extensions
+                    captureModes = offeredCaptureModes { mode ->
+                        extensions != null &&
+                            (index to mode) !in brokenModes &&
+                            extensions.isExtensionAvailable(selector, mode.extensionMode())
+                    }
                 }
-                captureModes = offered
-                val mode = if (videoMode) CaptureMode.Off else effectiveCaptureMode(captureMode, offered)
+                val mode = if (videoMode) CaptureMode.Off else effectiveCaptureMode(captureMode, captureModes)
                 provider.unbindAll()
                 activeMode = CaptureMode.Off
                 featureSession = false
@@ -396,17 +396,17 @@ fun CameraCaptureOverlay(
     val flash = effectiveFlash(flashChoice, flashOptions)
     val busy = capturing || countdown != null
 
-    LaunchedEffect(camera) {
+    SideEffect(camera) {
         focusSpot = null
         exposureOpen = false
         exposureIndex = camera?.cameraInfo?.exposureState?.exposureCompensationIndex ?: 0
     }
-    LaunchedEffect(camera, lowLightWanted) {
-        val bound = camera ?: return@LaunchedEffect
+    SideEffect(camera, lowLightWanted) {
+        val bound = camera ?: return@SideEffect
         if (lowLightSupported(bound.cameraInfo)) bound.cameraControl.enableLowLightBoostAsync(lowLightWanted)
     }
-    LaunchedEffect(imageCapture, flash, hasFlashUnit, screenFlash) {
-        val capture = imageCapture ?: return@LaunchedEffect
+    SideEffect(imageCapture, flash, hasFlashUnit, screenFlash) {
+        val capture = imageCapture ?: return@SideEffect
         capture.screenFlash = screenFlash
         val mode = when {
             flash == FlashChoice.Off -> ImageCapture.FLASH_MODE_OFF
@@ -453,13 +453,13 @@ fun CameraCaptureOverlay(
     }
     LaunchedEffect(settingsOpen) {
         if (settingsOpen) {
-            panelWasOpen = true
+            scratch.panelWasOpen = true
             if (inputModes.inputMode == InputMode.Keyboard) {
                 withFrameNanos { }
                 requestFocusSafely(panelFocus)
             }
-        } else if (panelWasOpen) {
-            panelWasOpen = false
+        } else if (scratch.panelWasOpen) {
+            scratch.panelWasOpen = false
             requestFocusSafely(focus)
         }
     }
@@ -584,13 +584,13 @@ fun CameraCaptureOverlay(
     }
     val currentZoom: () -> Float = { camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: zoomRatio }
     val stepZoom: (Float) -> Unit = { target ->
-        zoomJob?.cancel()
+        scratch.zoomJob?.cancel()
         camera?.cameraControl?.setZoomRatio(target.coerceIn(minZoom, maxZoom))
     }
     val animateZoom: (Float) -> Unit = animateZoom@{ target ->
         val control = camera?.cameraControl ?: return@animateZoom
-        zoomJob?.cancel()
-        zoomJob = scope.launch {
+        scratch.zoomJob?.cancel()
+        scratch.zoomJob = scope.launch {
             if (reduceMotion) {
                 control.setZoomRatio(target.coerceIn(minZoom, maxZoom))
             } else {
@@ -611,8 +611,8 @@ fun CameraCaptureOverlay(
             builder.disableAutoCancel()
         }
         if (focusSpot?.locked == true) bound.cameraControl.cancelFocusAndMetering()
-        val id = focusSerial + 1
-        focusSerial = id
+        val id = scratch.focusSerial + 1
+        scratch.focusSerial = id
         focusSpot = FocusSpot(id, tap, FocusPhase.Focusing, lock)
         val future = bound.cameraControl.startFocusAndMetering(builder.build())
         future.addListener(
@@ -1292,4 +1292,10 @@ private fun cameraLabel(cameras: List<CameraOption>, index: Int): String {
         CameraFacing.External -> R.string.camera_external
     }
     return if (sameKind.size > 1) stringResource(R.string.camera_numbered, stringResource(base), number) else stringResource(base)
+}
+
+private class CameraScratch {
+    var focusSerial = 0
+    var zoomJob: Job? = null
+    var panelWasOpen = false
 }

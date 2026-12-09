@@ -9,6 +9,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.window.core.layout.WindowSizeClass
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -22,15 +24,18 @@ fun ZenithTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     appIcon: AppIcon = AppIcon.DEFAULT,
-    contrast: Contrast = rememberSystemContrast(),
+    contrast: Contrast? = null,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
+    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        val configuration = LocalConfiguration.current
+        remember(context, configuration, darkTheme) {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        else -> paletteFor(appIcon).scheme(darkTheme, contrast)
+    } else {
+        val resolvedContrast = contrast ?: rememberSystemContrast()
+        remember(appIcon, darkTheme, resolvedContrast) { paletteFor(appIcon).scheme(darkTheme, resolvedContrast) }
     }
 
     SyncCaptionBar(darkTheme)

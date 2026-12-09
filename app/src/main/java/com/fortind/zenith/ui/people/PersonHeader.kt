@@ -46,9 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -235,7 +233,7 @@ private fun PersonActionButton(
                     Icon(
                         Icons.Default.ArrowDropDown,
                         contentDescription = moreLabel,
-                        modifier = Modifier.size(SplitButtonDefaults.TrailingIconSize).rotate(rotation),
+                        modifier = Modifier.size(SplitButtonDefaults.TrailingIconSize).graphicsLayer { rotationZ = rotation },
                     )
                 }
                 SplitButtonDefaults.TrailingButton(
@@ -509,7 +507,7 @@ private fun BannerArt(modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ArtShape(polygon: RoundedPolygon, color: Color, size: Dp, modifier: Modifier = Modifier, alpha: Float = 1f) {
-    Box(modifier = modifier.size(size).alpha(alpha).clip(polygon.toShape()).background(color))
+    Box(modifier = modifier.size(size).background(color.copy(alpha = color.alpha * alpha), polygon.toShape()))
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

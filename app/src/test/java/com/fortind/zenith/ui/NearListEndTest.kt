@@ -18,7 +18,7 @@ class NearListEndTest {
         val position = mutableStateOf(0 to 1)
         var asked = 0
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            collectNearListEnd(threshold = 5, position = { position.value }) { asked++ }
+            collectNearListEnd(threshold = 5, lastVisible = { position.value.first }, total = { position.value.second }) { asked++ }
         }
         fun show(lastVisible: Int, total: Int) {
             position.value = lastVisible to total
@@ -44,7 +44,7 @@ class NearListEndTest {
     fun anEmptyListAsksForNothing() = runTest {
         var asked = 0
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            collectNearListEnd(threshold = 5, position = { 0 to 0 }) { asked++ }
+            collectNearListEnd(threshold = 5, lastVisible = { 0 }, total = { 0 }) { asked++ }
         }
         advanceUntilIdle()
 

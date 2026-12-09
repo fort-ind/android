@@ -5,15 +5,27 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 
+val LocalReduceMotion = staticCompositionLocalOf<Boolean?> { null }
+
 @Composable
-fun rememberReduceMotion(): Boolean {
+fun rememberReduceMotion(): Boolean = LocalReduceMotion.current ?: observeReduceMotion()
+
+@Composable
+fun ProvideReduceMotion(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalReduceMotion provides observeReduceMotion(), content = content)
+}
+
+@Composable
+private fun observeReduceMotion(): Boolean {
     val context = LocalContext.current
     val resolver = context.contentResolver
     fun read() = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f

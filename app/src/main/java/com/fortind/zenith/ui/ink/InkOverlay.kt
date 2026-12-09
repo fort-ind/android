@@ -1,6 +1,7 @@
 package com.fortind.zenith.ui.ink
 
 import android.view.MotionEvent
+import androidx.collection.MutableLongObjectMap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,12 +48,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas as BitmapCanvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
@@ -68,7 +75,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
@@ -111,6 +117,7 @@ import com.fortind.zenith.ui.handCursor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun InkOverlay(state: InkUiState, policy: InkInputPolicy, viewModel: InkViewModel) {
@@ -149,7 +156,9 @@ fun InkOverlay(state: InkUiState, policy: InkInputPolicy, viewModel: InkViewMode
         Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 InkTopBar(
-                    state = state,
+                    ready = state.phase == InkPhase.Ready,
+                    canUndo = state.canUndo,
+                    canRedo = state.canRedo,
                     title = title,
                     onCancel = viewModel::requestCancel,
                     onUndo = viewModel::undo,
@@ -201,7 +210,9 @@ private fun CenteredMessage(text: Int, busy: Boolean) {
 
 @Composable
 internal fun InkTopBar(
-    state: InkUiState,
+    ready: Boolean,
+    canUndo: Boolean,
+    canRedo: Boolean,
     title: String,
     onCancel: () -> Unit,
     onUndo: () -> Unit,
@@ -209,7 +220,6 @@ internal fun InkTopBar(
     onMore: () -> Unit,
     onAttach: () -> Unit,
 ) {
-    val ready = state.phase == InkPhase.Ready
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(TopBarHeight)) {
         val showTitle = maxWidth >= TitleMinWidth
         Row(
@@ -233,13 +243,13 @@ internal fun InkTopBar(
                 label = stringResource(R.string.ink_undo),
                 icon = Icons.AutoMirrored.Filled.Undo,
                 onClick = onUndo,
-                enabled = ready && state.canUndo,
+                enabled = ready && canUndo,
             )
             TooltipIconButton(
                 label = stringResource(R.string.ink_redo),
                 icon = Icons.AutoMirrored.Filled.Redo,
                 onClick = onRedo,
-                enabled = ready && state.canRedo,
+                enabled = ready && canRedo,
             )
             TooltipIconButton(
                 label = stringResource(R.string.ink_more),
@@ -325,7 +335,14 @@ private fun InkSheet(
             .pointerHoverIcon(PointerIcon.Crosshair)
             .pointerInput(viewModel) { routeInkInput(routing, viewModel) },
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) { drawSheetBackground(state.background, themeColor, state.photo != null) }
+        val background = state.background
+        val hasPhoto = state.photo != null
+        Spacer(
+            modifier = Modifier.fillMaxSize().drawWithCache {
+                val checker = if (background == SheetBackground.Transparent && !hasPhoto) checkerBrush(CheckerCell.toPx()) else null
+                onDrawBehind { drawSheetBackground(background, themeColor, hasPhoto, checker) }
+            },
+        )
         state.photo?.let { photo ->
             Image(
                 bitmap = remember(photo) { photo.asImageBitmap() },
@@ -356,7 +373,7 @@ private suspend fun PointerInputScope.routeInkInput(
     viewModel: InkViewModel,
 ) {
     awaitPointerEventScope {
-        val actions = HashMap<PointerId, InkAction>()
+        val actions = MutableLongObjectMap<InkAction>()
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val now = routing.value
@@ -366,15 +383,15 @@ private suspend fun PointerInputScope.routeInkInput(
                 val world = change.position / now.scale
                 if (change.changedToDownIgnoreConsumed()) {
                     val action = now.policy.actionFor(pointer, now.tool, now.penSeen || now.policy.isPen(pointer))
-                    actions[change.id] = action
+                    actions[change.id.value] = action
                     if (action == InkAction.Erase) viewModel.eraseStart(world.x, world.y)
-                } else if (actions[change.id] == InkAction.Erase && change.pressed) {
+                } else if (actions[change.id.value] == InkAction.Erase && change.pressed) {
                     viewModel.erase(world.x, world.y)
                 }
-                val action = actions[change.id]
+                val action = actions[change.id.value]
                 if (action == InkAction.Erase || action == InkAction.Ignore) change.consume()
                 if (change.changedToUpIgnoreConsumed() || (!change.pressed && action != null)) {
-                    if (actions.remove(change.id) == InkAction.Erase) viewModel.eraseEnd()
+                    if (actions.remove(change.id.value) == InkAction.Erase) viewModel.eraseEnd()
                 }
             }
         }
@@ -404,28 +421,26 @@ private fun classify(change: PointerInputChange, event: PointerEvent): InkPointe
 
 private operator fun Offset.div(value: Float): Offset = Offset(x / value, y / value)
 
-private fun DrawScope.drawSheetBackground(background: SheetBackground, theme: Color, hasPhoto: Boolean) {
+private fun DrawScope.drawSheetBackground(background: SheetBackground, theme: Color, hasPhoto: Boolean, checker: ShaderBrush?) {
     if (hasPhoto) return
     when (background) {
         SheetBackground.White -> drawRect(Color.White)
         SheetBackground.Black -> drawRect(Color.Black)
         SheetBackground.Theme -> drawRect(theme)
-        SheetBackground.Transparent -> {
-            val cell = CheckerCell.toPx()
-            drawRect(CheckerLight)
-            var y = 0f
-            var row = 0
-            while (y < size.height) {
-                var x = if (row % 2 == 0) 0f else cell
-                while (x < size.width) {
-                    drawRect(CheckerDark, topLeft = Offset(x, y), size = Size(cell, cell))
-                    x += cell * 2
-                }
-                y += cell
-                row++
-            }
-        }
+        SheetBackground.Transparent -> if (checker != null) drawRect(checker) else drawRect(CheckerLight)
     }
+}
+
+private fun checkerBrush(cellPx: Float): ShaderBrush {
+    val cell = cellPx.roundToInt().coerceAtLeast(1)
+    val tile = ImageBitmap(cell * 2, cell * 2)
+    val canvas = BitmapCanvas(tile)
+    val paint = Paint().apply { color = CheckerLight }
+    canvas.drawRect(0f, 0f, cell * 2f, cell * 2f, paint)
+    paint.color = CheckerDark
+    canvas.drawRect(0f, 0f, cell.toFloat(), cell.toFloat(), paint)
+    canvas.drawRect(cell.toFloat(), cell.toFloat(), cell * 2f, cell * 2f, paint)
+    return ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
 }
 
 @Composable

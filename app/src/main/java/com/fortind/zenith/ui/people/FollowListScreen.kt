@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,18 +102,16 @@ fun FollowListScreen(
     val environment = LocalNoteEnvironment.current
     val gridState = rememberLazyGridState()
 
-    LaunchedEffect(ui.people, key, list.status) {
+    SideEffect(ui.people, key, list.status) {
         if (list.status == UserListStatus.Idle) ui.people.loadList(key)
     }
-    LaunchedEffect(ui.people, userId) { ui.people.open(userId) }
+    SideEffect(ui.people, userId) { ui.people.open(userId) }
     val currentKey by rememberUpdatedState(key)
     LaunchedEffect(gridState) {
         collectNearListEnd(
             threshold = LOAD_MORE_THRESHOLD,
-            position = {
-                val info = gridState.layoutInfo
-                (info.visibleItemsInfo.lastOrNull()?.index ?: 0) to info.totalItemsCount
-            },
+            lastVisible = { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 },
+            total = { gridState.layoutInfo.totalItemsCount },
             onNearEnd = { ui.people.loadMore(currentKey) },
         )
     }

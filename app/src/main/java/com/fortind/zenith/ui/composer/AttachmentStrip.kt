@@ -1,6 +1,8 @@
 package com.fortind.zenith.ui.composer
 
+import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,12 +53,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.scale
 import androidx.core.net.toUri
 import com.fortind.zenith.R
 import com.fortind.zenith.composer.Attachment
@@ -251,13 +255,14 @@ private fun AttachmentThumbnail(attachment: Attachment, animate: Boolean) {
 @Composable
 private fun rememberVideoFrame(uri: String): State<ImageBitmap?> {
     val context = LocalContext.current
-    return produceState<ImageBitmap?>(initialValue = null, uri) {
+    val maxEdge = with(LocalDensity.current) { TileSize.roundToPx() }
+    return produceState<ImageBitmap?>(initialValue = null, uri, maxEdge) {
         if (uri.startsWith("http")) return@produceState
         value = withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, uri.toUri())
-                retriever.getFrameAtTime(0)?.asImageBitmap()
+                retriever.firstFrame(maxEdge)?.asImageBitmap()
             } catch (_: RuntimeException) {
                 null
             } finally {
@@ -265,6 +270,19 @@ private fun rememberVideoFrame(uri: String): State<ImageBitmap?> {
             }
         }
     }
+}
+
+private fun MediaMetadataRetriever.firstFrame(maxEdge: Int): Bitmap? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        return getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxEdge, maxEdge)
+    }
+    val full = getFrameAtTime(0) ?: return null
+    val longest = maxOf(full.width, full.height)
+    if (longest <= maxEdge) return full
+    val ratio = maxEdge.toFloat() / longest
+    val scaled = full.scale((full.width * ratio).toInt().coerceAtLeast(1), (full.height * ratio).toInt().coerceAtLeast(1))
+    if (scaled !== full) full.recycle()
+    return scaled
 }
 
 @Composable

@@ -7,6 +7,7 @@ import kotlin.math.pow
 import kotlin.math.sign
 
 object Blurhash {
+    private const val LINEAR_STEPS = 4096
     private const val CHARACTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#\$%*+,-.:;=?@[]^_{|}~"
 
     fun decode(hash: String?, width: Int, height: Int, punch: Float = 1f): IntArray? {
@@ -71,12 +72,18 @@ object Blurhash {
 
     private fun signedPow(value: Float): Float = sign(value) * abs(value).pow(2f)
 
-    private fun srgbToLinear(value: Int): Float {
+    private val LinearFromSrgb = FloatArray(256) { value ->
         val v = value / 255f
-        return if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)
+        if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)
     }
 
-    private fun linearToSrgb(value: Float): Int {
+    private val SrgbFromLinear = IntArray(LINEAR_STEPS + 1) { step -> exactLinearToSrgb(step / LINEAR_STEPS.toFloat()) }
+
+    private fun srgbToLinear(value: Int): Float = LinearFromSrgb[value and 0xFF]
+
+    private fun linearToSrgb(value: Float): Int = SrgbFromLinear[(value.coerceIn(0f, 1f) * LINEAR_STEPS + 0.5f).toInt()]
+
+    private fun exactLinearToSrgb(value: Float): Int {
         val v = value.coerceIn(0f, 1f)
         val srgb = if (v <= 0.0031308f) v * 12.92f else 1.055f * v.pow(1 / 2.4f) - 0.055f
         return (srgb * 255 + 0.5f).toInt().coerceIn(0, 255)

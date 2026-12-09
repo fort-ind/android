@@ -138,10 +138,28 @@ private data class LazyGridSource(val state: LazyGridState) : ScrollbarSource {
     private val averageLine: Float
         get() {
             val info = state.layoutInfo
-            val lines = info.visibleItemsInfo.groupBy { if (vertical) it.row else it.column }
-            if (lines.isEmpty()) return 0f
-            val sizes = lines.values.map { line -> line.maxOf { if (vertical) it.size.height else it.size.width } + info.mainAxisItemSpacing }
-            return sizes.sum().toFloat() / sizes.size
+            val items = info.visibleItemsInfo
+            if (items.isEmpty()) return 0f
+            val vertical = vertical
+            var lines = 0
+            var total = 0L
+            var currentLine = Int.MIN_VALUE
+            var currentSize = 0
+            for (index in items.indices) {
+                val item = items[index]
+                val line = if (vertical) item.row else item.column
+                val extent = if (vertical) item.size.height else item.size.width
+                if (line != currentLine) {
+                    if (lines > 0) total += currentSize + info.mainAxisItemSpacing
+                    lines++
+                    currentLine = line
+                    currentSize = extent
+                } else if (extent > currentSize) {
+                    currentSize = extent
+                }
+            }
+            total += currentSize + info.mainAxisItemSpacing
+            return total.toFloat() / lines
         }
 
     override val metrics: ScrollMetrics?
@@ -218,16 +236,28 @@ private class ScrollbarNode(private var source: ScrollbarSource) :
 
     private val pointer = delegate(SuspendingPointerInputModifierNode(PointerInputEventHandler { handlePointer() }))
 
-    override fun onAttach() {
-        watch()
+    override fun onDetach() {
+        cursorMode = false
+        watchJob = null
     }
 
     fun update(newSource: ScrollbarSource) {
         if (newSource == source) return
         source = newSource
         pointer.resetPointerInputHandler()
-        watch()
+        if (cursorMode) watch()
         invalidateDraw()
+    }
+
+    private fun enterCursorMode(on: Boolean) {
+        if (cursorMode == on) return
+        cursorMode = on
+        if (on) {
+            watch()
+        } else {
+            watchJob?.cancel()
+            watchJob = null
+        }
     }
 
     private fun watch() {
@@ -238,7 +268,7 @@ private class ScrollbarNode(private var source: ScrollbarSource) :
                 .filterNotNull()
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { if (cursorMode) reveal() }
+                .collect { reveal() }
         }
     }
 
@@ -258,8 +288,8 @@ private class ScrollbarNode(private var source: ScrollbarSource) :
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull() ?: continue
                 when (change.type) {
-                    PointerType.Mouse -> cursorMode = true
-                    PointerType.Touch -> if (event.type == PointerEventType.Press) cursorMode = false
+                    PointerType.Mouse -> enterCursorMode(true)
+                    PointerType.Touch -> if (event.type == PointerEventType.Press) enterCursorMode(false)
                     else -> Unit
                 }
                 if (change.type != PointerType.Mouse || !source.canScroll) {

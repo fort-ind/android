@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -22,7 +23,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +53,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.fortind.zenith.ui.SkeletonPosts
 
@@ -58,6 +61,15 @@ private const val LOAD_MORE_THRESHOLD = 5
 private const val LOAD_NEWER_THRESHOLD = 5
 private const val VISIBLE_DEBOUNCE_MS = 500L
 private const val NOTE_PREFIX_EXCLUDED = "feed:"
+
+private fun visibleNoteKeys(items: List<LazyListItemInfo>): Set<String> {
+    val keys = LinkedHashSet<String>(items.size)
+    for (index in items.indices) {
+        val key = items[index].key as? String ?: continue
+        if (!key.startsWith(NOTE_PREFIX_EXCLUDED)) keys += key
+    }
+    return keys
+}
 
 class TimelineListCallbacks(
     val onLoadMore: () -> Unit,
@@ -92,41 +104,37 @@ fun TimelineList(
     val scope = rememberCoroutineScope()
     val topThreshold = with(LocalDensity.current) { 48.dp.roundToPx() }
     val current by rememberUpdatedState(callbacks)
-    val atTop by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < topThreshold }
-    }
-
-    LaunchedEffect(listState) {
-        snapshotFlow { atTop }.collect { current.onAtTop(it) }
-    }
-    LaunchedEffect(listState) {
-        collectNearListEnd(
-            threshold = LOAD_MORE_THRESHOLD,
-            position = {
-                val info = listState.layoutInfo
-                (info.visibleItemsInfo.lastOrNull()?.index ?: 0) to info.totalItemsCount
-            },
-            onNearEnd = { current.onLoadMore() },
-        )
+    val atTop by remember(listState, topThreshold) {
+        computedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < topThreshold }
     }
     val newerRowIndex by rememberUpdatedState(listOf(fullHeader, stickyHeader, header, banner).count { it != null } + pinned.size)
+
     LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex <= newerRowIndex + LOAD_NEWER_THRESHOLD }
-            .distinctUntilChanged()
-            .filter { it }
-            .collect { current.onLoadNewer() }
-    }
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.mapNotNull { (it.key as? String)?.takeUnless { key -> key.startsWith(NOTE_PREFIX_EXCLUDED) } }.toSet()
+        launch { snapshotFlow { atTop }.collect { current.onAtTop(it) } }
+        launch {
+            collectNearListEnd(
+                threshold = LOAD_MORE_THRESHOLD,
+                lastVisible = { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 },
+                total = { listState.layoutInfo.totalItemsCount },
+                onNearEnd = { current.onLoadMore() },
+            )
         }
-            .distinctUntilChanged()
-            .debounce(VISIBLE_DEBOUNCE_MS)
-            .collect { current.onVisibleNotes(it) }
+        launch {
+            snapshotFlow { listState.firstVisibleItemIndex <= newerRowIndex + LOAD_NEWER_THRESHOLD }
+                .filter { it }
+                .collect { current.onLoadNewer() }
+        }
+        launch {
+            snapshotFlow { listState.layoutInfo }
+                .debounce(VISIBLE_DEBOUNCE_MS)
+                .map { info -> visibleNoteKeys(info.visibleItemsInfo) }
+                .distinctUntilChanged()
+                .collect { current.onVisibleNotes(it) }
+        }
     }
     val firstId = timeline.items.firstOrNull()?.id
     val pinnedToTop = atTop && !timeline.headTrimmed
-    LaunchedEffect(firstId) {
+    SideEffect(firstId) {
         if (firstId != null && pinnedToTop) listState.requestScrollToItem(0)
     }
 

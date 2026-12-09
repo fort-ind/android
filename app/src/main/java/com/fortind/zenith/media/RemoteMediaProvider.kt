@@ -11,6 +11,7 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import coil3.SingletonImageLoader
 import com.fortind.zenith.ZenithApplication
+import java.util.concurrent.ConcurrentHashMap
 import okhttp3.Request
 import java.io.File
 import java.io.FileNotFoundException
@@ -53,8 +54,11 @@ class RemoteMediaProvider : ContentProvider() {
 
     private fun cacheFile(url: String): File = File(cacheDir(), sha256(url))
 
-    @Synchronized
-    private fun ensureLocal(url: String): File? {
+    private val urlLocks = ConcurrentHashMap<String, Any>()
+
+    private fun ensureLocal(url: String): File? = synchronized(urlLocks.getOrPut(url) { Any() }) { ensureLocalLocked(url) }
+
+    private fun ensureLocalLocked(url: String): File? {
         val target = cacheFile(url)
         if (target.isFile) return target
         val context = requireNotNull(context)

@@ -20,10 +20,11 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,7 +60,7 @@ internal fun ModerationContent(viewModel: ModerationViewModel, settings: Account
     val list = kind?.let(state::list)
     val reduceMotion = rememberReduceMotion()
 
-    LaunchedEffect(kind, list?.status) {
+    SideEffect(kind, list?.status) {
         if (kind != null && list?.status == ListStatus.Idle) viewModel.load(kind)
     }
 
@@ -196,6 +197,9 @@ private fun MuteInstancesTab(settings: AccountSettingsViewModel) {
 private fun ModerationRow(entry: ModerationEntry, index: Int, count: Int, busy: Boolean, onAction: () -> Unit) {
     val context = LocalContext.current
     val expires = entry.expiresAtMillis
+    val expiresLabel = remember(context, expires) {
+        expires?.let { DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL) }
+    }
     SettingsRow(
         shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
         leading = { Avatar(name = entry.user.displayName, url = entry.user.avatarUrl, size = 44.dp) },
@@ -203,12 +207,9 @@ private fun ModerationRow(entry: ModerationEntry, index: Int, count: Int, busy: 
         supporting = {
             Column {
                 Text(entry.user.handle, maxLines = 1)
-                if (entry.kind == ModerationKind.Mute && expires != null) {
+                if (entry.kind == ModerationKind.Mute && expiresLabel != null) {
                     Text(
-                        text = stringResource(
-                            R.string.moderation_muted_until,
-                            DateUtils.formatDateTime(context, expires, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL),
-                        ),
+                        text = stringResource(R.string.moderation_muted_until, expiresLabel),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

@@ -58,7 +58,7 @@ private fun ToolbarPreview(dark: Boolean, state: InkUiState, vertical: Boolean) 
 @Composable
 private fun TopBarPreview(dark: Boolean) {
     PreviewSurface(dark) {
-        InkTopBar(state = PenState, title = "Draw", onCancel = {}, onUndo = {}, onRedo = {}, onMore = {}, onAttach = {})
+        InkTopBar(ready = PenState.phase == InkPhase.Ready, canUndo = PenState.canUndo, canRedo = PenState.canRedo, title = "Draw", onCancel = {}, onUndo = {}, onRedo = {}, onMore = {}, onAttach = {})
     }
 }
 
@@ -69,7 +69,7 @@ private fun ScreenPreview(dark: Boolean, panel: InkPanel?) {
     PreviewSurface(dark) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
-                InkTopBar(state = PenState, title = "Draw", onCancel = {}, onUndo = {}, onRedo = {}, onMore = {}, onAttach = {})
+                InkTopBar(ready = PenState.phase == InkPhase.Ready, canUndo = PenState.canUndo, canRedo = PenState.canRedo, title = "Draw", onCancel = {}, onUndo = {}, onRedo = {}, onMore = {}, onAttach = {})
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     Box(
                         Modifier

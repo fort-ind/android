@@ -83,4 +83,17 @@ class AnimatedFormatTest {
         assertFalse(CanvasSize(0, 10).fitsWithin(2_048L * 2_048))
         assertFalse(CanvasSize(2_049, 2_048).fitsWithin(2_048L * 2_048))
     }
+
+    @Test
+    fun animatedSignatureAcceptsPngAndWebpContainersOnly() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0)
+        val webp = "RIFF".toByteArray() + byteArrayOf(0, 0, 0, 0) + "WEBP".toByteArray()
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 0, 0, 0, 0, 0, 0, 0)
+
+        assertTrue(hasAnimatedSignature(png, webpPossible = false))
+        assertTrue(hasAnimatedSignature(webp, webpPossible = true))
+        assertFalse(hasAnimatedSignature(webp, webpPossible = false))
+        assertFalse(hasAnimatedSignature(webp.copyOf(8), webpPossible = true))
+        assertFalse(hasAnimatedSignature(jpeg, webpPossible = true))
+    }
 }

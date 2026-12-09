@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortind.zenith.ZenithApplication
 import com.fortind.zenith.settings.AppSettings
 import com.fortind.zenith.settings.ThemeMode
+import com.fortind.zenith.ui.ProvideReduceMotion
 
 val LocalAppSettings = compositionLocalOf { AppSettings() }
 
@@ -34,11 +35,12 @@ fun SettingsTheme(onDarkTheme: (Boolean) -> Unit = {}, content: @Composable () -
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    DisposableEffect(darkTheme) {
+    SideEffect(darkTheme) {
         onDarkTheme(darkTheme)
-        onDispose {}
     }
     ZenithTheme(darkTheme = darkTheme, dynamicColor = current.dynamicColor, appIcon = appIcon) {
-        CompositionLocalProvider(LocalAppSettings provides current, content = content)
+        ProvideReduceMotion {
+            CompositionLocalProvider(LocalAppSettings provides current, content = content)
+        }
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,7 +52,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -159,7 +159,7 @@ private fun ThreadContent(
     val idle = people?.status == TimelineStatus.Idle
     val loadRenotes by rememberUpdatedState(onLoadRenotes)
     val loadReactions by rememberUpdatedState(onLoadReactions)
-    LaunchedEffect(tab, filterKey, idle) {
+    SideEffect(tab, filterKey, idle) {
         if (idle) {
             if (tab == ThreadTab.Renotes) loadRenotes(false) else loadReactions(filterKey, false)
         }
@@ -167,7 +167,7 @@ private fun ThreadContent(
     val rows = remember(thread.replies, thread.branches) { thread.replyRows() }
     val lineColor = MaterialTheme.colorScheme.outlineVariant
     val focalIndex = thread.ancestors.size
-    LaunchedEffect(thread.noteId, thread.loading) {
+    SideEffect(thread.noteId, thread.loading) {
         if (!thread.loading && focalIndex > 0) listState.requestScrollToItem(focalIndex)
     }
     val itemModifier = Modifier.widthIn(max = ThreadMaxWidth).fillMaxWidth()
@@ -242,7 +242,7 @@ private fun ThreadContent(
                     RepliesLoadFailed(onRetry = onLoadMoreReplies)
                 } else {
                     val loadMore by rememberUpdatedState(onLoadMoreReplies)
-                    LaunchedEffect(thread.repliesLoadingMore, thread.replies.size) { if (!thread.repliesLoadingMore) loadMore() }
+                    SideEffect(thread.repliesLoadingMore, thread.replies.size) { if (!thread.repliesLoadingMore) loadMore() }
                     FeedLoading()
                 }
             }
@@ -350,7 +350,7 @@ private fun LazyListScope.threadPeople(
                         RepliesLoadFailed(onRetry = { onLoad(true) })
                     } else {
                         val load by rememberUpdatedState(onLoad)
-                        LaunchedEffect(people.loadingMore, people.rows.size) { if (!people.loadingMore) load(true) }
+                        SideEffect(people.loadingMore, people.rows.size) { if (!people.loadingMore) load(true) }
                         FeedLoading()
                     }
                 }
@@ -403,7 +403,7 @@ private fun BranchRow(
 @Composable
 private fun BranchToggle(row: ReplyRow.Toggle, lineColor: Color, onClick: () -> Unit) {
     val onClickState by rememberUpdatedState(onClick)
-    if (row.auto) LaunchedEffect(row.parentId) { onClickState() }
+    if (row.auto) SideEffect(row.parentId) { onClickState() }
     val color = if (row.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     BranchRow(row.depth, lineColor, onClick) {
         if (row.loading) {
@@ -432,7 +432,7 @@ private fun BranchToggle(row: ReplyRow.Toggle, lineColor: Color, onClick: () -> 
 private fun BranchMore(row: ReplyRow.More, lineColor: Color, onClick: () -> Unit) {
     val onClickState by rememberUpdatedState(onClick)
     if (!row.failed) {
-        LaunchedEffect(row.parentId, row.loading) { if (!row.loading) onClickState() }
+        SideEffect(row.parentId, row.loading) { if (!row.loading) onClickState() }
     }
     BranchRow(row.depth, lineColor, onClick) {
         if (row.failed) {

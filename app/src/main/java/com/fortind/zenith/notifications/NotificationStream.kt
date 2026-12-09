@@ -2,7 +2,9 @@ package com.fortind.zenith.notifications
 
 import com.fortind.zenith.net.ChannelEvent
 import com.fortind.zenith.net.MisskeyStreaming
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
 import org.json.JSONObject
 
@@ -31,5 +33,5 @@ class StreamingNotificationStream(private val streaming: MisskeyStreaming) : Not
                 ChannelEvent.Connected -> NotificationStreamEvent.Connected
                 is ChannelEvent.Message -> parseMainChannelEvent(event.type, event.body)
             }
-        }
+        }.flowOn(Dispatchers.Default)
 }

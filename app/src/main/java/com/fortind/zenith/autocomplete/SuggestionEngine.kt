@@ -4,6 +4,8 @@ import com.fortind.zenith.emoji.EmojiIndex
 import com.fortind.zenith.emoji.UnicodeEmojiGroup
 import com.fortind.zenith.emoji.search
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class SuggestionEngine(
     private val api: SuggestionsApi,
@@ -39,9 +41,14 @@ class SuggestionEngine(
         quietly { api.hashtags(token, query, MAX_HASHTAGS).map(::HashtagSuggestion) }
 
     private suspend fun emoji(query: String): List<Suggestion> {
-        val custom = customEmoji()?.search(query, MAX_EMOJI)?.map(::CustomEmojiSuggestion).orEmpty()
-        val standard = quietly { unicodeEmoji().search(query, MAX_EMOJI).map(::UnicodeEmojiSuggestion) }
-        return (custom + standard).take(MAX_EMOJI)
+        val index = customEmoji()
+        val custom = withContext(Dispatchers.Default) { index?.search(query, MAX_EMOJI)?.map(::CustomEmojiSuggestion).orEmpty() }
+        if (custom.size >= MAX_EMOJI) return custom
+        val standard = quietly {
+            val groups = unicodeEmoji()
+            withContext(Dispatchers.Default) { groups.search(query, MAX_EMOJI - custom.size).map(::UnicodeEmojiSuggestion) }
+        }
+        return custom + standard
     }
 
     private suspend fun <T> quietly(block: suspend () -> List<T>): List<T> = try {

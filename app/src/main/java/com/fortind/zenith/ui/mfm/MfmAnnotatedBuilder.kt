@@ -63,11 +63,15 @@ private const val MAX_TEXT_SCALE = 8f
 private const val BOX_PADDING_SP = 2f
 private const val UNIX_TIME_SLACK_PX = 2f
 private const val ASPECT_TOLERANCE = 0.05f
+private const val MAX_TRACKED = 4_096
 
 object EmojiAspects {
     private val ratios = ConcurrentHashMap<String, MutableFloatState>()
 
-    private fun stateOf(url: String): MutableFloatState = ratios.getOrPut(url) { mutableFloatStateOf(1f) }
+    private fun stateOf(url: String): MutableFloatState = ratios[url] ?: run {
+        if (ratios.size >= MAX_TRACKED) ratios.values.removeAll { it.floatValue == 1f }
+        ratios.getOrPut(url) { mutableFloatStateOf(1f) }
+    }
 
     fun ratio(url: String): Float = stateOf(url).floatValue
 

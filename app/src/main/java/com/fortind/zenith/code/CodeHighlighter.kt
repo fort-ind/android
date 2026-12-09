@@ -133,13 +133,14 @@ class CodeHighlighter(
     fun peek(code: String, tag: String?): CodeHighlight? = synchronized(cache) { cache[cacheKey(code, tag)] }
 
     fun highlight(code: String, tag: String?): CodeHighlight {
-        val text = expandTabs(code)
-        val resolved = CodeLanguages.resolve(tag, code.takeIf { it.length <= maxLength }.orEmpty())
-        val language = resolved.language
-        if (language == null || code.length > maxLength) return CodeHighlight(resolved.label, text, emptyList())
+        val withinLimit = code.length <= maxLength
         val key = cacheKey(code, tag)
-        synchronized(cache) { cache[key] }?.let { return it }
-        val result = CodeHighlight(resolved.label, text, tokenize(language.grammar, text).orEmpty())
+        if (withinLimit) synchronized(cache) { cache[key] }?.let { return it }
+        val text = expandTabs(code)
+        val resolved = CodeLanguages.resolve(tag, code.takeIf { withinLimit }.orEmpty())
+        val language = resolved.language
+        if (!withinLimit) return CodeHighlight(resolved.label, text, emptyList())
+        val result = CodeHighlight(resolved.label, text, language?.let { tokenize(it.grammar, text) }.orEmpty())
         synchronized(cache) { cache[key] = result }
         return result
     }

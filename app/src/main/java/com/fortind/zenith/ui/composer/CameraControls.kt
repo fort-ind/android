@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -183,7 +184,7 @@ internal fun CameraSlider(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val state = remember(range, steps) { SliderState(value.coerceIn(range), steps, range) }
-    LaunchedEffect(state, value) {
+    SideEffect(state, value) {
         if (!state.isDragging) state.value = value.coerceIn(range)
     }
     Slider(

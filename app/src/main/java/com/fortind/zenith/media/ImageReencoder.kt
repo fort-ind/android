@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -24,6 +25,7 @@ internal class ImageReencoder(private val context: Context) {
         val request = ImageRequest.Builder(context)
             .data(media.uri)
             .allowHardware(false)
+            .memoryCachePolicy(CachePolicy.DISABLED)
             .apply {
                 if (maxEdge == null) {
                     size(Size.ORIGINAL)
@@ -35,9 +37,11 @@ internal class ImageReencoder(private val context: Context) {
         val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return@withContext null
         val output = File(outputDir, "${UUID.randomUUID()}.jpg")
         var written = false
+        val bitmap = result.image.toBitmap()
         try {
-            written = output.outputStream().use { result.image.toBitmap().compress(Bitmap.CompressFormat.JPEG, quality, it) }
+            written = output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
         } finally {
+            bitmap.recycle()
             if (!written) output.delete()
         }
         if (!written) return@withContext null

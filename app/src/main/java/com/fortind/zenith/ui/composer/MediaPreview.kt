@@ -82,14 +82,20 @@ fun MediaPreviewOverlay(attachment: Attachment?, onClose: () -> Unit) {
 @Composable
 private fun VideoPlayer(uri: String) {
     val context = LocalContext.current
-    val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
+    var created by remember(uri) { mutableStateOf<ExoPlayer?>(null) }
+    DisposableEffect(context, uri) {
+        val exo = ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
             playWhenReady = true
         }
+        created = exo
+        onDispose {
+            exo.release()
+            created = null
+        }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    val player = created ?: return
     LifecycleStartEffect(player) { onStopOrDispose { player.pause() } }
     var controlsVisible by remember { mutableStateOf(true) }
     Player(

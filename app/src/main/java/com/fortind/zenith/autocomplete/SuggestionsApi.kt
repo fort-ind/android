@@ -7,6 +7,8 @@ import com.fortind.zenith.net.strings
 import com.fortind.zenith.net.translateAuthError
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.timeline.parseNoteUser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 interface SuggestionsApi {
@@ -24,14 +26,14 @@ class HttpSuggestionsApi(private val http: FortHttp) : SuggestionsApi {
         val body = request(token).put("limit", limit).put("detail", false)
         if (username.isNotEmpty()) body.put("username", username)
         host?.let { body.put("host", it) }
-        return call { http.postJsonArray("/api/users/search-by-username-and-host", body) }.objects().mapNotNull(::parseNoteUser)
+        val array = call { http.postJsonArray("/api/users/search-by-username-and-host", body) }
+        return withContext(Dispatchers.Default) { array.objects().mapNotNull(::parseNoteUser) }
     }
 
     override suspend fun frequentUsers(token: String, userId: String, limit: Int): List<NoteUser> {
         val body = request(token).put("userId", userId).put("limit", limit)
-        return call { http.postJsonArray("/api/users/get-frequently-replied-users", body) }
-            .objects()
-            .mapNotNull { entry -> entry.optJSONObject("user")?.let(::parseNoteUser) }
+        val array = call { http.postJsonArray("/api/users/get-frequently-replied-users", body) }
+        return withContext(Dispatchers.Default) { array.objects().mapNotNull { entry -> entry.optJSONObject("user")?.let(::parseNoteUser) } }
     }
 
     override suspend fun hashtags(token: String?, query: String, limit: Int): List<String> {

@@ -14,9 +14,8 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.DpOffset
 
-fun Modifier.contextMenuTrigger(enabled: Boolean = true, claims: PointerClaims? = null, onOpen: (DpOffset) -> Unit): Modifier = this
-    .pointerInput(enabled, claims) {
-        if (!enabled) return@pointerInput
+fun Modifier.contextMenuTrigger(enabled: Boolean = true, claims: PointerClaims? = null, onOpen: (DpOffset) -> Unit): Modifier = if (!enabled) this else this
+    .pointerInput(claims) {
         awaitEachGesture {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
@@ -32,7 +31,7 @@ fun Modifier.contextMenuTrigger(enabled: Boolean = true, claims: PointerClaims? 
     }
     .onKeyEvent { event ->
         val isMenuKey = event.key == Key.Menu || (event.isShiftPressed && event.key == Key.F10)
-        if (enabled && event.type == KeyEventType.KeyDown && isMenuKey) {
+        if (event.type == KeyEventType.KeyDown && isMenuKey) {
             onOpen(DpOffset.Zero)
             true
         } else {

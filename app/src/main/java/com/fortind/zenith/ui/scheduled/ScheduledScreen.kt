@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,7 +95,7 @@ fun ScheduledScreen(
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val gridState = rememberLazyGridState()
 
-    LaunchedEffect(viewModel) { viewModel.refresh(quiet = true) }
+    SideEffect(viewModel) { viewModel.refresh(quiet = true) }
     LaunchedEffect(viewModel, ui.snackbar) {
         viewModel.events.collect { event ->
             val message = when (event) {

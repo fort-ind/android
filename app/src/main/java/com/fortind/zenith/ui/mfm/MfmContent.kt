@@ -1,19 +1,13 @@
 package com.fortind.zenith.ui.mfm
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilledTonalButton
@@ -30,6 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
@@ -37,12 +35,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.fortind.zenith.R
 import com.fortind.zenith.auth.FortInstance
@@ -68,6 +68,7 @@ class MfmEnvironment(
     val spoilerTextColor: Color,
     val hiddenTextLabel: String,
     val unixTimeLabel: (Long) -> String,
+    val measurer: TextMeasurer,
 ) {
     fun mentionUrl(mention: MfmMention): String = "https://${FortInstance.HOST}/${mention.acct}"
 
@@ -76,14 +77,15 @@ class MfmEnvironment(
     fun searchUrl(query: String): String = "https://${FortInstance.HOST}/search?q=${URLEncoder.encode(query, "UTF-8")}"
 
     fun withEmoji(emojiUrl: (String) -> String) =
-        MfmEnvironment(emojiUrl, animate, linkStyles, codeBackground, subtleColor, accentColor, spoilerColor, spoilerTextColor, hiddenTextLabel, unixTimeLabel)
+        MfmEnvironment(emojiUrl, animate, linkStyles, codeBackground, subtleColor, accentColor, spoilerColor, spoilerTextColor, hiddenTextLabel, unixTimeLabel, measurer)
 }
 
 @Composable
 fun rememberMfmEnvironment(emojiUrl: (String) -> String, animate: Boolean): MfmEnvironment {
     val colors = MaterialTheme.colorScheme
     val resources = LocalResources.current
-    return remember(emojiUrl, animate, colors, resources) {
+    val measurer = rememberTextMeasurer()
+    return remember(emojiUrl, animate, colors, resources, measurer) {
         val link = SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline)
         MfmEnvironment(
             emojiUrl = emojiUrl,
@@ -100,9 +102,20 @@ fun rememberMfmEnvironment(emojiUrl: (String) -> String, animate: Boolean): MfmE
             spoilerColor = colors.onSurfaceVariant,
             spoilerTextColor = colors.surface,
             hiddenTextLabel = resources.getString(R.string.mfm_hidden_text),
-            unixTimeLabel ={ seconds -> unixTimeLabel(resources, seconds, System.currentTimeMillis()) },
+            unixTimeLabel = { seconds -> unixTimeLabel(resources, seconds, System.currentTimeMillis()) },
+            measurer = measurer,
         )
     }
+}
+
+private val QuoteBarWidth = 4.dp
+private val QuoteBarRadius = 2.dp
+private val QuoteInset = 16.dp
+
+private fun Modifier.quoteBar(color: Color): Modifier = drawBehind {
+    val width = QuoteBarWidth.toPx()
+    val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+    drawRoundRect(color, Offset(left, 0f), Size(width, size.height), CornerRadius(QuoteBarRadius.toPx()))
 }
 
 private sealed interface MfmBlock {
@@ -160,21 +173,15 @@ fun MfmContent(
 @Composable
 private fun MfmBlockView(node: MfmNode, environment: MfmEnvironment, style: TextStyle, color: Color) {
     when (node) {
-        is MfmQuote -> Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(environment.accentColor.copy(alpha = 0.6f), RoundedCornerShape(2.dp)),
-            )
-            MfmContent(
-                nodes = node.children,
-                environment = environment,
-                style = style,
-                color = environment.subtleColor,
-                modifier = Modifier.padding(start = 12.dp),
-            )
-        }
+        is MfmQuote -> MfmContent(
+            nodes = node.children,
+            environment = environment,
+            style = style,
+            color = environment.subtleColor,
+            modifier = Modifier
+                .quoteBar(environment.accentColor.copy(alpha = 0.6f))
+                .padding(start = QuoteInset),
+        )
         is MfmCenter -> Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             MfmParagraph(node.children, environment, style.copy(textAlign = TextAlign.Center), color = color)
         }
@@ -240,14 +247,13 @@ fun MfmParagraph(
     maxLines: Int = Int.MAX_VALUE,
     boxDepth: Int = 0,
 ) {
-    val measurer = rememberTextMeasurer()
     var revealed by remember(nodes) { mutableStateOf(emptySet<Int>()) }
     val onDeceptiveLink = LocalDeceptiveLinks.current
     val built = remember(nodes, environment, style, revealed, boxDepth, onDeceptiveLink) {
         MfmAnnotatedBuilder(
             environment = environment,
             baseStyle = style,
-            measurer = measurer,
+            measurer = environment.measurer,
             revealed = revealed,
             onReveal = { revealed = revealed + it },
             boxDepth = boxDepth,

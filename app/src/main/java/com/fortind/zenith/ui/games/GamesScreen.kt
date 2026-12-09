@@ -1,7 +1,6 @@
 package com.fortind.zenith.ui.games
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +64,7 @@ import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,22 +73,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -110,6 +104,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.window.core.layout.WindowSizeClass
 import com.fortind.zenith.R
+import com.fortind.zenith.ui.contextMenuTrigger
+import com.fortind.zenith.ui.feed.HostedPopup
+import com.fortind.zenith.ui.feed.PopupAnchor
+import com.fortind.zenith.ui.feed.hostedPopupAnchor
 import com.fortind.zenith.ui.nav.claimCaptionBar
 import com.fortind.zenith.games.Game
 import com.fortind.zenith.ui.feed.TooltipIconButton
@@ -215,8 +213,7 @@ fun GamesContent(
     var contentTopInWindow by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val games = (state as? GamesUiState.Loaded)?.games.orEmpty()
-    val query = textFieldState.text.toString()
-    val results = remember(games, query) { searchGames(games, query) }
+    val results by remember(games) { derivedStateOf { searchGames(games, textFieldState.text.toString()) } }
 
     val openFromSearch: (Game) -> Unit = { game ->
         actions.open(game)
@@ -236,7 +233,7 @@ fun GamesContent(
             },
             leadingIcon = { SearchLeadingIcon(searchBarState) },
             trailingIcon = {
-                if (query.isNotEmpty()) {
+                if (textFieldState.text.isNotEmpty()) {
                     TooltipIconButton(
                         label = stringResource(R.string.games_search_clear),
                         icon = Icons.Default.Close,
@@ -324,7 +321,7 @@ fun GamesContent(
 
     if (columns == 1 || tabletopHinge != null) {
         ExpandedFullScreenSearchBar(state = searchBarState, inputField = inputField) {
-            SearchResults(query = query, results = results, onOpen = openFromSearch)
+            SearchResults(query = textFieldState.text.toString(), results = results, onOpen = openFromSearch)
         }
     } else {
         ExpandedDockedSearchBar(
@@ -332,7 +329,7 @@ fun GamesContent(
             inputField = inputField,
             modifier = if (searchBarWidth.isSpecified) Modifier.width(searchBarWidth) else Modifier,
         ) {
-            SearchResults(query = query, results = results, onOpen = openFromSearch)
+            SearchResults(query = textFieldState.text.toString(), results = results, onOpen = openFromSearch)
         }
     }
 }
@@ -496,6 +493,7 @@ internal fun GameItem(
         action(game)
     }
     var hovered by remember { mutableStateOf(false) }
+    val menuAnchor = remember { PopupAnchor() }
 
     Box(modifier = modifier) {
         SegmentedListItem(
@@ -525,37 +523,22 @@ internal fun GameItem(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .hostedPopupAnchor(menuAnchor)
                 .pointerHover { hovered = it }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                            val position = event.changes.first().position
-                            event.changes.forEach { it.consume() }
-                            showMenu(DpOffset(position.x.toDp(), (position.y - size.height).toDp()))
-                        }
-                    }
-                }
-                .onKeyEvent { event ->
-                    val isMenuKey = event.key == Key.Menu || (event.isShiftPressed && event.key == Key.F10)
-                    if (event.type == KeyEventType.KeyDown && isMenuKey) {
-                        showMenu(DpOffset.Zero)
-                        true
-                    } else {
-                        false
-                    }
-                },
+                .contextMenuTrigger(onOpen = showMenu),
         ) {
             Text(game.title)
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, offset = menuOffset) {
-            GameMenuItem(R.string.games_menu_open) { closeMenuThen(actions.open) }
-            GameMenuItem(R.string.games_menu_copy_link) { closeMenuThen(actions.copyLink) }
-            GameMenuItem(R.string.games_menu_share) { closeMenuThen(actions.share) }
-            GameMenuItem(if (favorite) R.string.favorites_remove else R.string.favorites_add) {
-                closeMenuThen(actions.toggleFavorite)
+        HostedPopup(menuAnchor, menuOpen) {
+            DropdownMenu(expanded = true, onDismissRequest = { menuOpen = false }, offset = menuOffset) {
+                GameMenuItem(R.string.games_menu_open) { closeMenuThen(actions.open) }
+                GameMenuItem(R.string.games_menu_copy_link) { closeMenuThen(actions.copyLink) }
+                GameMenuItem(R.string.games_menu_share) { closeMenuThen(actions.share) }
+                GameMenuItem(if (favorite) R.string.favorites_remove else R.string.favorites_add) {
+                    closeMenuThen(actions.toggleFavorite)
+                }
+                actions.pinToHome?.let { pin -> GameMenuItem(R.string.shortcut_add_to_home) { closeMenuThen(pin) } }
             }
-            actions.pinToHome?.let { pin -> GameMenuItem(R.string.shortcut_add_to_home) { closeMenuThen(pin) } }
         }
     }
 }
@@ -569,19 +552,28 @@ private fun GameMenuItem(labelRes: Int, onClick: () -> Unit) {
 @Composable
 internal fun CategoryBadge(game: Game) {
     val colors = MaterialTheme.colorScheme
-    val (polygon: RoundedPolygon, container: Color, content: Color) = when (game.category) {
-        GameCategory.HTML -> Triple(MaterialShapes.Cookie4Sided, colors.primaryContainer, colors.onPrimaryContainer)
-        GameCategory.FLASH -> Triple(MaterialShapes.SoftBurst, colors.tertiaryContainer, colors.onTertiaryContainer)
-        GameCategory.RETRO -> Triple(MaterialShapes.Cookie9Sided, colors.secondaryContainer, colors.onSecondaryContainer)
-        GameCategory.MINECRAFT -> Triple(MaterialShapes.Square, colors.primaryContainer, colors.onPrimaryContainer)
-        GameCategory.CODEPEN -> Triple(MaterialShapes.Clover4Leaf, colors.tertiaryContainer, colors.onTertiaryContainer)
-        GameCategory.OTHER -> Triple(MaterialShapes.Circle, colors.secondaryContainer, colors.onSecondaryContainer)
+    val polygon: RoundedPolygon = when (game.category) {
+        GameCategory.HTML -> MaterialShapes.Cookie4Sided
+        GameCategory.FLASH -> MaterialShapes.SoftBurst
+        GameCategory.RETRO -> MaterialShapes.Cookie9Sided
+        GameCategory.MINECRAFT -> MaterialShapes.Square
+        GameCategory.CODEPEN -> MaterialShapes.Clover4Leaf
+        GameCategory.OTHER -> MaterialShapes.Circle
+    }
+    val container = when (game.category) {
+        GameCategory.HTML, GameCategory.MINECRAFT -> colors.primaryContainer
+        GameCategory.FLASH, GameCategory.CODEPEN -> colors.tertiaryContainer
+        GameCategory.RETRO, GameCategory.OTHER -> colors.secondaryContainer
+    }
+    val content = when (game.category) {
+        GameCategory.HTML, GameCategory.MINECRAFT -> colors.onPrimaryContainer
+        GameCategory.FLASH, GameCategory.CODEPEN -> colors.onTertiaryContainer
+        GameCategory.RETRO, GameCategory.OTHER -> colors.onSecondaryContainer
     }
     Box(
         modifier = Modifier
             .size(40.dp)
-            .clip(polygon.toShape())
-            .background(container)
+            .background(container, polygon.toShape())
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
@@ -606,7 +598,7 @@ private fun SearchResults(query: String, results: List<Game>, onOpen: (Game) -> 
     val listState = rememberLazyListState()
     val reduceMotion = rememberReduceMotion()
     LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().scrollbar(listState)) {
-        items(results, key = { it.url }) { game ->
+        items(results, key = { it.url }, contentType = { "game" }) { game ->
             var hovered by remember { mutableStateOf(false) }
             ListItem(
                 onClick = { onOpen(game) },

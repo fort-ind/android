@@ -94,8 +94,8 @@ fun FavoriteNoticeEffect(
     val resources = LocalResources.current
     val currentOnUndo by rememberUpdatedState(onUndo)
     val currentOnShown by rememberUpdatedState(onShown)
+    if (notice == null) return
     LaunchedEffect(notice) {
-        if (notice == null) return@LaunchedEffect
         val message = resources.getString(
             if (notice.edit.added) R.string.favorites_added else R.string.favorites_removed,
             notice.title,

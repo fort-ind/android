@@ -19,8 +19,9 @@ val LocalTabReselects = staticCompositionLocalOf<Flow<AppDestination>?> { null }
 fun OnTabReselected(destination: AppDestination, enabled: Boolean = true, action: suspend () -> Unit) {
     val reselects = LocalTabReselects.current ?: return
     val current by rememberUpdatedState(action)
-    LaunchedEffect(reselects, destination, enabled) {
-        if (enabled) reselects.collect { if (it == destination) current() }
+    if (!enabled) return
+    LaunchedEffect(reselects, destination) {
+        reselects.collect { if (it == destination) current() }
     }
 }
 

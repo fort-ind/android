@@ -16,11 +16,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTransferData
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.scale
 import com.fortind.zenith.media.RemoteMediaProvider
@@ -60,12 +66,37 @@ fun Modifier.linkDragSource(url: String, label: String?): Modifier = dragAndDrop
 class TouchDragStarter internal constructor(
     private val view: View,
     private val scope: CoroutineScope,
-    internal val layer: GraphicsLayer,
 ) {
+    internal var pending: DragPayload? = null
+        private set
+    internal var source: DragShadowNode? = null
+
     fun start(payload: DragPayload?) {
         if (payload == null) return
+        val node = source
+        if (node == null) {
+            launchDrag(payload, null)
+            return
+        }
+        pending = payload
+        node.invalidateDraw()
+    }
+
+    internal fun recorded(layer: GraphicsLayer) {
+        val payload = pending ?: return
+        pending = null
+        launchDrag(payload, layer)
+    }
+
+    internal fun detached(node: DragShadowNode) {
+        if (source !== node) return
+        source = null
+        pending = null
+    }
+
+    private fun launchDrag(payload: DragPayload, layer: GraphicsLayer?) {
         scope.launch {
-            val shadow = runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull()
+            val shadow = layer?.let { runCatching { it.toImageBitmap().asAndroidBitmap() }.getOrNull() }
             view.startDragAndDrop(payload.clipData, BitmapShadow(shadow), AppDrag, payload.flags)
         }
     }
@@ -75,13 +106,54 @@ class TouchDragStarter internal constructor(
 fun rememberTouchDragStarter(): TouchDragStarter {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val layer = rememberGraphicsLayer()
-    return remember(view, scope, layer) { TouchDragStarter(view, scope, layer) }
+    return remember(view, scope) { TouchDragStarter(view, scope) }
 }
 
-fun Modifier.dragShadowSource(starter: TouchDragStarter): Modifier = drawWithContent {
-    starter.layer.record { this@drawWithContent.drawContent() }
-    drawLayer(starter.layer)
+fun Modifier.dragShadowSource(starter: TouchDragStarter): Modifier = this then DragShadowElement(starter)
+
+private data class DragShadowElement(val starter: TouchDragStarter) : ModifierNodeElement<DragShadowNode>() {
+    override fun create() = DragShadowNode(starter)
+
+    override fun update(node: DragShadowNode) {
+        node.attachTo(starter)
+    }
+}
+
+internal class DragShadowNode(private var starter: TouchDragStarter) :
+    Modifier.Node(),
+    DrawModifierNode,
+    CompositionLocalConsumerModifierNode {
+    private var graphicsContext: GraphicsContext? = null
+    private var layer: GraphicsLayer? = null
+
+    override fun onAttach() {
+        starter.source = this
+    }
+
+    override fun onDetach() {
+        starter.detached(this)
+        layer?.let { graphicsContext?.releaseGraphicsLayer(it) }
+        layer = null
+    }
+
+    fun attachTo(next: TouchDragStarter) {
+        if (next === starter) return
+        starter.detached(this)
+        starter = next
+        if (isAttached) next.source = this
+    }
+
+    override fun ContentDrawScope.draw() {
+        if (starter.pending == null) {
+            drawContent()
+            return
+        }
+        val context = graphicsContext ?: currentValueOf(LocalGraphicsContext).also { graphicsContext = it }
+        val target = layer ?: context.createGraphicsLayer().also { layer = it }
+        target.record { this@draw.drawContent() }
+        drawLayer(target)
+        starter.recorded(target)
+    }
 }
 
 private class BitmapShadow(source: Bitmap?) : View.DragShadowBuilder() {

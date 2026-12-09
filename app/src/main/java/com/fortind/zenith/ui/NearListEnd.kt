@@ -1,14 +1,15 @@
 package com.fortind.zenith.ui
 
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 
-suspend fun collectNearListEnd(threshold: Int, position: () -> Pair<Int, Int>, onNearEnd: () -> Unit) {
-    snapshotFlow(position)
-        .map { (lastVisible, total) -> (total > 0 && lastVisible >= total - threshold) to total }
-        .distinctUntilChanged()
-        .filter { (nearEnd, _) -> nearEnd }
+suspend fun collectNearListEnd(threshold: Int, lastVisible: () -> Int, total: () -> Int, onNearEnd: () -> Unit) {
+    snapshotFlow { nearEndTotal(lastVisible(), total(), threshold) }
+        .filter { it != NOT_NEAR_END }
         .collect { onNearEnd() }
 }
+
+fun nearEndTotal(lastVisible: Int, total: Int, threshold: Int): Int =
+    if (total > 0 && lastVisible >= total - threshold) total else NOT_NEAR_END
+
+const val NOT_NEAR_END = -1

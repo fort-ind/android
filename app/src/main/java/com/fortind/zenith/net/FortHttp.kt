@@ -21,45 +21,24 @@ class FortHttp(
     @Volatile
     var onPermissionDenied: (() -> Unit)? = null
 
-    suspend fun postJson(path: String, body: JSONObject): JSONObject {
-        val text = post(path, body)
-        return try {
-            JSONObject(text)
-        } catch (e: JSONException) {
-            throw IOException("Malformed response", e)
-        }
-    }
+    suspend fun postJson(path: String, body: JSONObject): JSONObject = send(path, path, body.toString(), ::parseObject)
 
-    suspend fun postJsonArray(path: String, body: JSONObject): JSONArray {
-        val text = post(path, body)
-        return try {
-            JSONArray(text)
-        } catch (e: JSONException) {
-            throw IOException("Malformed response", e)
-        }
-    }
+    suspend fun postJsonArray(path: String, body: JSONObject): JSONArray = send(path, path, body.toString(), ::parseArray)
 
     suspend fun postDiscardingResponse(path: String, body: JSONObject) {
-        post(path, body)
+        send(path, path, body.toString()) { }
     }
 
     suspend fun getJson(path: String, query: List<Pair<String, String>>): JSONObject {
         val queryString = query.joinToString("&") { (key, value) -> "$key=${URLEncoder.encode(value, "UTF-8")}" }
-        val text = send(path, "$path?$queryString", body = null)
-        return try {
-            JSONObject(text)
-        } catch (e: JSONException) {
-            throw IOException("Malformed response", e)
-        }
+        return send(path, "$path?$queryString", body = null, ::parseObject)
     }
 
-    private suspend fun post(path: String, body: JSONObject): String = send(path, path, body.toString())
-
-    private suspend fun send(path: String, target: String, body: String?): String =
+    private suspend fun <T> send(path: String, target: String, body: String?, read: (String) -> T): T =
         withContext(NonCancellable + Dispatchers.IO) {
             if (rateLimits.isHeld(path)) throw HttpStatusException(HTTP_TOO_MANY_REQUESTS, ApiErrorCodes.RATE_LIMIT_EXCEEDED)
             val connection = URL("https://$host$target").openConnection() as HttpURLConnection
-            try {
+            val text = try {
                 val timeout = timeoutFor(path)
                 connection.instanceFollowRedirects = false
                 connection.requestMethod = if (body == null) "GET" else "POST"
@@ -85,7 +64,20 @@ class FortHttp(
             } finally {
                 connection.disconnect()
             }
+            read(text)
         }
+
+    private fun parseObject(text: String): JSONObject = try {
+        JSONObject(text)
+    } catch (e: JSONException) {
+        throw IOException("Malformed response", e)
+    }
+
+    private fun parseArray(text: String): JSONArray = try {
+        JSONArray(text)
+    } catch (e: JSONException) {
+        throw IOException("Malformed response", e)
+    }
 
     private fun readErrorBody(connection: HttpURLConnection): String? = try {
         connection.errorStream?.bufferedReader()?.use { reader ->
@@ -103,7 +95,7 @@ class FortHttp(
     }
 
     private fun readCapped(input: InputStream): String {
-        val output = ByteArrayOutputStream()
+        val output = ByteArrayOutputStream(READ_BUFFER_BYTES)
         val buffer = ByteArray(READ_BUFFER_BYTES)
         while (true) {
             val read = input.read(buffer)
