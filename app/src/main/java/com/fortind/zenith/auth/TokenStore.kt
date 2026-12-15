@@ -1,19 +1,15 @@
 package com.fortind.zenith.auth
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import java.io.IOException
 import java.security.GeneralSecurityException
-import java.security.KeyStore
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import java.security.InvalidKeyException
 import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
@@ -71,25 +67,9 @@ class KeystoreTokenStore(context: Context) : TokenStore {
         prefs.edit { remove(KEY_TOKEN) }
     }
 
-    private fun secretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-            .apply { init(spec) }
-            .generateKey()
-    }
+    private fun secretKey(): SecretKey = androidKeystoreAesKey(KEY_ALIAS)
 
     private companion object {
-        const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "fort_session_token_key"
         const val PREFS_NAME = "fort_session"
         const val KEY_TOKEN = "token"

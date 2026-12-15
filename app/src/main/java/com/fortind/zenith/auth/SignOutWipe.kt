@@ -22,6 +22,7 @@ fun deleteSignOutCacheFolders(cacheDir: File, folders: List<String> = SignOutCac
 class SignOutWipe(
     private val cacheDir: () -> File,
     private val clearImageCaches: () -> Unit,
+    private val clearSavedTimeline: suspend () -> Unit = {},
 ) {
     fun start(scope: CoroutineScope, states: Flow<SessionState>) {
         scope.launch {
@@ -36,5 +37,6 @@ class SignOutWipe(
     private suspend fun wipe() = withContext(NonCancellable + Dispatchers.IO) {
         clearImageCaches()
         deleteSignOutCacheFolders(cacheDir())
+        clearSavedTimeline()
     }
 }

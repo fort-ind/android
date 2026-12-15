@@ -114,6 +114,13 @@ class FakeNotesApi : NotesApi {
         sendGate?.await()
     }
 
+    var rawSnapshots = false
+
+    override suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int): TimelineSnapshot {
+        val page = timeline(token, kind, untilId = null, sinceId = null, limit = limit)
+        return TimelineSnapshot(page, if (rawSnapshots) page.joinToString(",", "raw[", "]") { it.id } else null)
+    }
+
     override suspend fun timeline(token: String?, kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int): List<Note> {
         calls += TimelineCall(token, kind, untilId, sinceId, limit)
         if (untilId != null) olderPageGate?.await()
@@ -312,5 +319,24 @@ class FakeTimelineStream : TimelineStream {
     override fun updates(token: String?, captured: Flow<Set<String>>): Flow<NoteUpdate> = channelFlow {
         launch { captured.collect { this@FakeTimelineStream.captured.value = it } }
         updates.collect { send(it) }
+    }
+}
+
+class FakeSavedTimelineStore : SavedTimelineStore {
+    class Write(val accountId: String, val raw: String, val kept: List<String>, val softMuted: Map<String, List<String>>)
+
+    val writes = CopyOnWriteArrayList<Write>()
+    @Volatile var stored: SavedTimeline? = null
+    @Volatile var clears = 0
+
+    override suspend fun read(accountId: String): SavedTimeline? = stored?.takeIf { it.accountId == accountId }
+
+    override suspend fun write(accountId: String, raw: String, kept: List<String>, softMuted: Map<String, List<String>>) {
+        writes += Write(accountId, raw, kept, softMuted)
+    }
+
+    override suspend fun clear() {
+        clears++
+        stored = null
     }
 }

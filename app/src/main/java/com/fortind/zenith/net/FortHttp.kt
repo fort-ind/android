@@ -1,5 +1,6 @@
 package com.fortind.zenith.net
 
+import android.os.Trace
 import com.fortind.zenith.auth.FortInstance
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -25,6 +26,9 @@ class FortHttp(
 
     suspend fun postJsonArray(path: String, body: JSONObject): JSONArray = send(path, path, body.toString(), ::parseArray)
 
+    suspend fun postJsonArrayText(path: String, body: JSONObject): Pair<JSONArray, String> =
+        send(path, path, body.toString()) { text -> parseArray(text) to text }
+
     suspend fun postDiscardingResponse(path: String, body: JSONObject) {
         send(path, path, body.toString()) { }
     }
@@ -37,35 +41,49 @@ class FortHttp(
     private suspend fun <T> send(path: String, target: String, body: String?, read: (String) -> T): T =
         withContext(NonCancellable + Dispatchers.IO) {
             if (rateLimits.isHeld(path)) throw HttpStatusException(HTTP_TOO_MANY_REQUESTS, ApiErrorCodes.RATE_LIMIT_EXCEEDED)
-            val connection = URL("https://$host$target").openConnection() as HttpURLConnection
-            val text = try {
-                val timeout = timeoutFor(path)
-                connection.instanceFollowRedirects = false
-                connection.requestMethod = if (body == null) "GET" else "POST"
-                connection.connectTimeout = timeout
-                connection.readTimeout = timeout
-                connection.setRequestProperty("Accept", "application/json")
-                if (body != null) {
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    connection.outputStream.use { it.write(body.toByteArray()) }
-                }
-
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    val apiCode = parseApiErrorCode(readErrorBody(connection))
-                    if (code == HTTP_TOO_MANY_REQUESTS) {
-                        rateLimits.hold(path, connection.getHeaderField("Retry-After"), connection.getHeaderField("X-RateLimit-Clear"))
-                    }
-                    if (code == HttpURLConnection.HTTP_FORBIDDEN && apiCode == ApiErrorCodes.PERMISSION_DENIED) onPermissionDenied?.invoke()
-                    throw HttpStatusException(code, apiCode)
-                }
-                if (code == HttpURLConnection.HTTP_NO_CONTENT) "" else connection.inputStream.use(::readCapped)
-            } finally {
-                connection.disconnect()
-            }
-            read(text)
+            read(tracedRequest(path, target, body))
         }
+
+    private fun tracedRequest(path: String, target: String, body: String?): String {
+        try {
+            Trace.beginSection(traceLabel(path))
+            return request(path, target, body)
+        } finally {
+            Trace.endSection()
+        }
+    }
+
+    private fun request(path: String, target: String, body: String?): String {
+        val connection = URL("https://$host$target").openConnection() as HttpURLConnection
+        return try {
+            val timeout = timeoutFor(path)
+            connection.instanceFollowRedirects = false
+            connection.requestMethod = if (body == null) "GET" else "POST"
+            connection.connectTimeout = timeout
+            connection.readTimeout = timeout
+            connection.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray()) }
+            }
+
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val apiCode = parseApiErrorCode(readErrorBody(connection))
+                if (code == HTTP_TOO_MANY_REQUESTS) {
+                    rateLimits.hold(path, connection.getHeaderField("Retry-After"), connection.getHeaderField("X-RateLimit-Clear"))
+                }
+                if (code == HttpURLConnection.HTTP_FORBIDDEN && apiCode == ApiErrorCodes.PERMISSION_DENIED) onPermissionDenied?.invoke()
+                throw HttpStatusException(code, apiCode)
+            }
+            if (code == HttpURLConnection.HTTP_NO_CONTENT) "" else connection.inputStream.use(::readCapped)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun traceLabel(path: String): String = (TRACE_PREFIX + path).take(MAX_TRACE_LABEL)
 
     private fun parseObject(text: String): JSONObject = try {
         JSONObject(text)
@@ -117,5 +135,7 @@ class FortHttp(
         const val MAX_ERROR_BODY_CHARS = 4_096
         const val MAX_RESPONSE_BYTES = 16 * 1024 * 1024
         const val READ_BUFFER_BYTES = 16 * 1024
+        const val TRACE_PREFIX = "fort.http "
+        const val MAX_TRACE_LABEL = 127
     }
 }

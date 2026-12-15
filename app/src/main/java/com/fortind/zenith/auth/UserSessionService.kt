@@ -62,7 +62,7 @@ class UserSessionService(
             accountIds.clear()
             return
         }
-        _state.value = try {
+        val next = try {
             SessionState.SignedIn(userApi.fetchCurrentUser(token))
         } catch (_: TokenRejectedException) {
             forgetToken()
@@ -70,9 +70,15 @@ class UserSessionService(
         } catch (_: IOException) {
             SessionState.SignedIn(user = null)
         }
+        val previous = _state.value
+        if (previous != SessionState.Restoring && previous != OpenedEarly) return
+        if (!_state.compareAndSet(previous, next)) return
+        if (previous == OpenedEarly && next == SessionState.SignedOut) _credentialsVersion.update { it + 1 }
         rememberAccount()
         if ((_state.value as? SessionState.SignedIn)?.user == null) retryUntilUserKnown()
     }
+
+    fun openEarly(): Boolean = _state.compareAndSet(SessionState.Restoring, OpenedEarly)
 
     private suspend fun retryUntilUserKnown() {
         for (waitMs in restoreRetryDelaysMs) {
@@ -155,3 +161,5 @@ class UserSessionService(
 }
 
 private val DEFAULT_RESTORE_RETRY_DELAYS_MS = listOf(5_000L, 15_000L, 45_000L, 120_000L)
+
+private val OpenedEarly = SessionState.SignedIn(user = null)

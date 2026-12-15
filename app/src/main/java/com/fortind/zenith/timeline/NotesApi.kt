@@ -49,8 +49,13 @@ data class NoteSearch(val query: String, val media: SearchMedia? = null, val onl
 
 class TimelineUnavailableException(val kind: TimelineKind) : IOException("$kind timeline is disabled")
 
+class TimelineSnapshot(val notes: List<Note>, val raw: String?)
+
 interface NotesApi {
     suspend fun timeline(token: String?, kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int): List<Note>
+
+    suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int): TimelineSnapshot =
+        TimelineSnapshot(timeline(token, kind, untilId = null, sinceId = null, limit = limit), raw = null)
 
     suspend fun show(token: String?, noteId: String): Note
 
@@ -114,19 +119,30 @@ class HttpNotesApi(private val http: FortHttp) : NotesApi {
         sinceId: String?,
         limit: Int,
     ): List<Note> {
+        val notes = notes(kind.endpoint, timelineBody(token, kind, untilId, sinceId, limit)) { error -> timelineError(kind, error) }
+        return if (sinceId != null && untilId == null) notes.sortedNewestFirst() else notes
+    }
+
+    override suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int): TimelineSnapshot {
+        val body = timelineBody(token, kind, untilId = null, sinceId = null, limit = limit)
+        val (array, raw) = call({ error -> timelineError(kind, error) }) { http.postJsonArrayText(kind.endpoint, body) }
+        val notes = withContext(Dispatchers.Default) { array.objects().mapNotNull { parseNote(it) } }
+        return TimelineSnapshot(notes, raw)
+    }
+
+    private fun timelineBody(token: String?, kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int): JSONObject {
         val body = request(token).put("limit", limit)
         if (kind != TimelineKind.Following) body.put("withRenotes", true).put("withFiles", false)
         if (kind.supportsPartial) body.put("allowPartial", true)
         if (kind.supportsReplies) body.put("withReplies", false)
         untilId?.let { body.put("untilId", it) }
         sinceId?.let { body.put("sinceId", it) }
-        val notes = notes(kind.endpoint, body) { error ->
-            when (error.apiErrorCode) {
-                ApiErrorCodes.LTL_DISABLED, ApiErrorCodes.GTL_DISABLED -> TimelineUnavailableException(kind)
-                else -> null
-            }
-        }
-        return if (sinceId != null && untilId == null) notes.sortedNewestFirst() else notes
+        return body
+    }
+
+    private fun timelineError(kind: TimelineKind, error: HttpStatusException): IOException? = when (error.apiErrorCode) {
+        ApiErrorCodes.LTL_DISABLED, ApiErrorCodes.GTL_DISABLED -> TimelineUnavailableException(kind)
+        else -> null
     }
 
     override suspend fun collectionNotes(

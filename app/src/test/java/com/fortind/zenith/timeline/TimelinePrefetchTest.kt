@@ -25,7 +25,7 @@ class TimelinePrefetchTest {
         val prefetch = prefetch()
         prefetch.start("token", TimelineKind.Home, 30)
 
-        assertEquals(listOf("n2", "n1"), prefetch.take("token", TimelineKind.Home, 30)?.map { it.id })
+        assertEquals(listOf("n2", "n1"), prefetch.take("token", TimelineKind.Home, 30)?.notes?.map { it.id })
         assertNull(prefetch.take("token", TimelineKind.Home, 30))
         assertEquals(1, api.calls.size)
     }
@@ -70,6 +70,33 @@ class TimelinePrefetchTest {
         prefetch.start("old", TimelineKind.Home, 30)
         prefetch.start("token", TimelineKind.Home, 30)
 
-        assertEquals(2, prefetch.take("token", TimelineKind.Home, 30)?.size)
+        assertEquals(2, prefetch.take("token", TimelineKind.Home, 30)?.notes?.size)
+    }
+
+    private fun saved(vararg ids: String) = SavedTimeline("me", 1L, ids.map { testNote(it) }, emptyMap())
+
+    @Test
+    fun aSavedPageIsHandedOverOnceAndOnlyForItsToken() = runTest {
+        val prefetch = prefetch()
+        prefetch.offerSaved("token", saved("n1"))
+
+        assertNull(prefetch.takeSaved("other"))
+        prefetch.offerSaved("token", saved("n1"))
+        assertEquals(listOf("n1"), prefetch.takeSaved("token")?.notes?.map { it.id })
+        assertNull(prefetch.takeSaved("token"))
+    }
+
+    @Test
+    fun aDroppedOrExpiredSavedPageIsGone() = runTest {
+        val prefetch = prefetch()
+        prefetch.offerSaved("token", saved("n1"))
+        prefetch.dropSaved()
+        assertNull(prefetch.takeSaved("token"))
+
+        prefetch.offerSaved("token", saved("n2"))
+        runCurrent()
+        advanceTimeBy(TimelinePrefetch.MAX_AGE_MS + 1)
+
+        assertNull(prefetch.takeSaved("token"))
     }
 }

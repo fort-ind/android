@@ -40,7 +40,9 @@ import com.fortind.zenith.timeline.UserNotesTab
 import com.fortind.zenith.timeline.NotesApiSource
 import com.fortind.zenith.timeline.Reactions
 import com.fortind.zenith.timeline.TimelineKind
+import com.fortind.zenith.timeline.SavedTimelineStore
 import com.fortind.zenith.timeline.TimelinePrefetch
+import com.fortind.zenith.timeline.TimelineSnapshot
 import com.fortind.zenith.timeline.TimelineStream
 import com.fortind.zenith.timeline.TimelineStreamEvent
 import com.fortind.zenith.timeline.TimelineUnavailableException
@@ -120,6 +122,7 @@ class FeedViewModel(
     private val muteDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val windows: WindowLink = WindowLink.Alone,
     private val prefetch: TimelinePrefetch? = null,
+    private val savedTimelines: SavedTimelineStore? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FeedUiState())
@@ -164,6 +167,8 @@ class FeedViewModel(
     private val patternGuard = PatternGuard()
     private var muteFilter = WordMuteFilter(WordMutes(), null, patternGuard)
     private var settingsReadAt = clock()
+    private var savedShown = false
+    private var catchUpAfterSaved = false
 
     private val token: String? get() = (auth as? FeedAuth.SignedIn)?.token
 
@@ -227,6 +232,10 @@ class FeedViewModel(
 
     fun refresh() {
         val kind = selected.value
+        if (kind == TimelineKind.Home && savedShown) {
+            if (myUserId == null) refreshUserForSaved()
+            return
+        }
         val timeline = _uiState.value.timeline(kind)
         when (timeline.status) {
             TimelineStatus.Ready -> if (!timeline.refreshing) {
@@ -243,6 +252,7 @@ class FeedViewModel(
     }
 
     fun loadMore(kind: TimelineKind = selected.value, force: Boolean = false) {
+        if (kind == TimelineKind.Home && savedShown) return
         val timeline = _uiState.value.timeline(kind)
         val last = timeline.items.lastOrNull() ?: return
         if (timeline.status != TimelineStatus.Ready || timeline.loadingMore || timeline.endReached || timeline.refreshing) return
@@ -1179,8 +1189,103 @@ class FeedViewModel(
 
     private fun adoptUserId(next: FeedAuth.SignedIn) {
         auth = next
-        muteFilter = WordMuteFilter(muteFilter.mutes, next.userId, patternGuard)
+        val mutes = if (savedShown) wordMutesOf(session.state.value) else muteFilter.mutes
+        muteFilter = WordMuteFilter(mutes, next.userId, patternGuard)
         _uiState.update { it.copy(myUserId = next.userId) }
+        if (savedShown) replaceSavedPage()
+    }
+
+    private fun showSavedPage(next: FeedAuth) {
+        savedShown = false
+        catchUpAfterSaved = false
+        val signedIn = next as? FeedAuth.SignedIn ?: return
+        if (signedIn.userId != null) return
+        val saved = prefetch?.takeSaved(signedIn.token) ?: return
+        savedShown = true
+        updateTimeline(TimelineKind.Home) {
+            TimelineState(items = saved.notes, status = TimelineStatus.Ready, cursor = saved.notes.last().id, softMuted = saved.softMuted)
+        }
+    }
+
+    private fun replaceSavedPage() {
+        val kind = TimelineKind.Home
+        loadJobs[kind]?.cancel()
+        val generation = authGeneration
+        loadJobs[kind] = viewModelScope.launch {
+            try {
+                val rechecked = applyMutes(_uiState.value.timeline(kind).items)
+                if (authGeneration != generation) return@launch
+                updateTimeline(kind) { it.copy(items = rechecked.kept, softMuted = rechecked.softMuted) }
+                val snapshot = homeSnapshot()
+                val page = fetchTimeline(kind, untilId = null, firstPage = snapshot?.notes)
+                if (authGeneration != generation) return@launch
+                savedShown = false
+                updateTimeline(kind) { it.withFreshHead(page) }
+                if (atTop[kind] == true) _events.trySend(FeedEvent.ScrollToTop(kind))
+                saveHome(snapshot, page)
+                if (catchUpAfterSaved) {
+                    catchUpAfterSaved = false
+                    catchUp(kind, toTop = false)
+                }
+            } catch (e: IOException) {
+                if (authGeneration == generation) {
+                    savedShown = false
+                    catchUpAfterSaved = false
+                }
+                handleFailure(e) {}
+            }
+        }
+    }
+
+    private fun TimelineState.withFreshHead(page: TimelinePage): TimelineState {
+        val fresh = page.toState()
+        val oldestFresh = page.notes.lastOrNull() ?: return fresh
+        val newestSaved = items.firstOrNull() ?: return fresh
+        if (OldestFirst.compare(newestSaved, oldestFresh) < 0) return fresh
+        val older = items.filter { OldestFirst.compare(it, oldestFresh) < 0 }
+        if (older.isEmpty()) return fresh
+        val olderIds = older.mapTo(HashSet()) { it.id }
+        val merged = mergeOlder(page.notes, older)
+        return fresh.copy(
+            items = merged,
+            softMuted = page.softMuted + softMuted.filterKeys { it in olderIds },
+            cursor = cursor ?: merged.last().id,
+            endReached = false,
+        )
+    }
+
+    private fun refreshUserForSaved() {
+        val kind = TimelineKind.Home
+        if (_uiState.value.timeline(kind).refreshing) return
+        updateTimeline(kind) { it.copy(refreshing = true) }
+        val generation = authGeneration
+        viewModelScope.launch {
+            session.refreshUser()
+            if (authGeneration == generation) updateTimeline(kind) { it.copy(refreshing = false) }
+        }
+    }
+
+    private suspend fun homeSnapshot(): TimelineSnapshot? {
+        val signedIn = token ?: return null
+        return prefetch?.take(signedIn, TimelineKind.Home, PAGE_SIZE) ?: networkHomeSnapshot()
+    }
+
+    private suspend fun networkHomeSnapshot(): TimelineSnapshot? {
+        val signedIn = token ?: return null
+        return api.timelineSnapshot(signedIn, TimelineKind.Home, PAGE_SIZE)
+    }
+
+    private fun saveHome(snapshot: TimelineSnapshot?, page: TimelinePage) {
+        val store = savedTimelines ?: return
+        val raw = snapshot?.raw ?: return
+        val accountId = myUserId ?: return
+        val state = session.state.value
+        if ((state as? SessionState.SignedIn)?.user == null || muteFilter.mutes != wordMutesOf(state)) return
+        val rawIds = snapshot.notes.mapTo(HashSet()) { it.id }
+        if (page.notes.isEmpty() || page.notes.any { it.id !in rawIds }) return
+        val kept = page.notes.map { it.id }
+        val softMuted = page.softMuted
+        viewModelScope.launch { store.write(accountId, raw, kept, softMuted) }
     }
 
     private fun reset(next: FeedAuth) {
@@ -1214,6 +1319,7 @@ class FeedViewModel(
                 NoteListKey.Timeline(kind) to TimelineState(status = if (kind.requiresAuth && !signedIn) TimelineStatus.SignInRequired else TimelineStatus.Idle)
             },
         )
+        showSavedPage(next)
     }
 
     private suspend fun serve() {
@@ -1259,6 +1365,10 @@ class FeedViewModel(
     }
 
     private suspend fun onPosted(kind: TimelineKind, note: Note) {
+        if (kind == TimelineKind.Home && savedShown) {
+            catchUpAfterSaved = true
+            return
+        }
         val muted = applyMutes(listOf(note))
         if (muted.kept.isEmpty()) return
         updateTimeline(kind) { current ->
@@ -1328,6 +1438,7 @@ class FeedViewModel(
     }
 
     private fun reloadForNewMutes(kind: TimelineKind) {
+        if (kind == TimelineKind.Home && savedShown) return
         val timeline = _uiState.value.timeline(kind)
         when {
             timeline.status == TimelineStatus.Loading -> loadFirstPage(kind)
@@ -1365,6 +1476,7 @@ class FeedViewModel(
     }
 
     private fun loadFirstPage(kind: TimelineKind) {
+        if (kind == TimelineKind.Home && savedShown) return
         val timeline = _uiState.value.timeline(kind)
         if (timeline.status == TimelineStatus.SignInRequired) return
         if (kind == TimelineKind.Lists && collection.value == null) return
@@ -1373,9 +1485,11 @@ class FeedViewModel(
         val generation = authGeneration
         loadJobs[kind] = viewModelScope.launch {
             try {
-                val page = fetchTimeline(kind, untilId = null, firstPage = prefetched(kind))
+                val snapshot = if (kind == TimelineKind.Home) homeSnapshot() else null
+                val page = fetchTimeline(kind, untilId = null, firstPage = snapshot?.notes)
                 if (authGeneration != generation) return@launch
                 updateTimeline(kind) { page.toState() }
+                saveHome(snapshot, page)
             } catch (_: TimelineUnavailableException) {
                 updateTimeline(kind) { it.copy(status = TimelineStatus.Unavailable) }
             } catch (e: IOException) {
@@ -1385,21 +1499,18 @@ class FeedViewModel(
         }
     }
 
-    private suspend fun prefetched(kind: TimelineKind): List<Note>? {
-        val signedIn = token ?: return null
-        return prefetch?.take(signedIn, kind, PAGE_SIZE)
-    }
-
     private fun reload(kind: TimelineKind) {
         loadJobs[kind]?.cancel()
         updateTimeline(kind) { it.copy(refreshing = true, loadingMore = false) }
         val generation = authGeneration
         loadJobs[kind] = viewModelScope.launch {
             try {
-                val page = fetchTimeline(kind, untilId = null)
+                val snapshot = if (kind == TimelineKind.Home) networkHomeSnapshot() else null
+                val page = fetchTimeline(kind, untilId = null, firstPage = snapshot?.notes)
                 if (authGeneration != generation) return@launch
                 updateTimeline(kind) { page.toState() }
                 _events.trySend(FeedEvent.ScrollToTop(kind))
+                saveHome(snapshot, page)
             } catch (e: IOException) {
                 updateTimeline(kind) { it.copy(refreshing = false) }
                 handleFailure(e) {}
@@ -1408,6 +1519,10 @@ class FeedViewModel(
     }
 
     private fun catchUp(kind: TimelineKind, toTop: Boolean) {
+        if (kind == TimelineKind.Home && savedShown) {
+            catchUpAfterSaved = true
+            return
+        }
         val timeline = _uiState.value.timeline(kind)
         if (timeline.headTrimmed) {
             if (toTop) reload(kind)
@@ -1626,6 +1741,7 @@ class FeedViewModel(
                     moderation = app.container.moderationApi,
                     windows = windowLink(app.container.windowEvents),
                     prefetch = app.container.timelinePrefetch,
+                    savedTimelines = app.container.savedTimelines,
                 )
             }
         }

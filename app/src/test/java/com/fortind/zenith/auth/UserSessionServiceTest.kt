@@ -3,9 +3,13 @@ package com.fortind.zenith.auth
 import com.fortind.zenith.notifications.FakeTokenStore
 import com.fortind.zenith.notifications.FakeUserApi
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserSessionServiceTest {
@@ -111,5 +115,65 @@ class UserSessionServiceTest {
         session.signOut()
 
         assertEquals(before + 1, session.credentialsVersion.value)
+    }
+
+    private class RejectingUserApi : UserApi {
+        override suspend fun fetchCurrentUser(token: String): CurrentUser = throw TokenRejectedException(401)
+    }
+
+    @Test
+    fun openingEarlyOnlyWorksWhileRestoringAndRestoreThenFillsInTheProfile() = runTest {
+        val session = session(FakeUserApi())
+
+        assertTrue(session.openEarly())
+        assertEquals(SessionState.SignedIn(user = null), session.state.value)
+        assertFalse(session.openEarly())
+
+        session.restore()
+
+        assertEquals("me", (session.state.value as SessionState.SignedIn).user?.id)
+        assertEquals(0, session.credentialsVersion.value)
+    }
+
+    @Test
+    fun aTokenRejectedAfterOpeningEarlySignsOutAndResetsWhatLoaded() = runTest {
+        val store = FakeTokenStore("token")
+        val session = UserSessionService(store, RejectingUserApi())
+        session.openEarly()
+
+        session.restore()
+
+        assertEquals(SessionState.SignedOut, session.state.value)
+        assertEquals(1, session.credentialsVersion.value)
+        assertNull(store.read())
+    }
+
+    @Test
+    fun aTokenRejectedWhileStillRestoringDoesNotBumpTheVersion() = runTest {
+        val session = UserSessionService(FakeTokenStore("token"), RejectingUserApi())
+
+        session.restore()
+
+        assertEquals(SessionState.SignedOut, session.state.value)
+        assertEquals(0, session.credentialsVersion.value)
+    }
+
+    @Test
+    fun aSignOutWhileTheProfileIsLoadingIsNotUndone() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val session = UserSessionService(FakeTokenStore("token"), object : UserApi {
+            override suspend fun fetchCurrentUser(token: String): CurrentUser {
+                gate.await()
+                return FakeUserApi().fetchCurrentUser(token)
+            }
+        })
+        session.openEarly()
+        val restoring = launch { session.restore() }
+
+        session.signOut()
+        gate.complete(Unit)
+        restoring.join()
+
+        assertEquals(SessionState.SignedOut, session.state.value)
     }
 }

@@ -25,6 +25,7 @@ import com.fortind.zenith.auth.DataStoreAccountIdStore
 import com.fortind.zenith.auth.DataStoreScopeStampStore
 import com.fortind.zenith.auth.HttpMiAuthApi
 import com.fortind.zenith.auth.HttpUserApi
+import com.fortind.zenith.auth.KeystoreBlobCipher
 import com.fortind.zenith.auth.KeystoreTokenStore
 import com.fortind.zenith.auth.MiAuthApi
 import com.fortind.zenith.auth.SignOutWipe
@@ -85,6 +86,8 @@ import com.fortind.zenith.settings.DataStoreSettingsStore
 import com.fortind.zenith.settings.PackageManagerAppIconSwitcher
 import com.fortind.zenith.settings.SettingsStore
 import com.fortind.zenith.timeline.CachingLinkPreviews
+import com.fortind.zenith.timeline.EncryptedSavedTimelineStore
+import com.fortind.zenith.timeline.SavedTimelineStore
 import com.fortind.zenith.timeline.HttpLinkPreviewApi
 import com.fortind.zenith.timeline.HttpNotesApi
 import com.fortind.zenith.timeline.LinkPreviewSource
@@ -112,6 +115,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import com.fortind.zenith.window.RearDisplay
 
@@ -125,7 +129,11 @@ class AppContainer(application: Application) {
         accountIds = DataStoreAccountIdStore(application),
     )
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val okHttpClient: OkHttpClient by lazy { OkHttpClient() }
+    val okHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
+            .build()
+    }
     val networks = defaultNetworkOf(application, scope)
     private val streaming = MisskeyStreaming(OkHttpStreamTransport { okHttpClient }, scope, networks = networks)
     val notificationsApi: NotificationsApi = HttpNotificationsApi(http)
@@ -149,6 +157,10 @@ class AppContainer(application: Application) {
     val mediaSanitizer: MediaSanitizer = AndroidMediaSanitizer(application, mediaReader)
     val timelineStream: TimelineStream = StreamingTimelineStream(streaming)
     val timelinePrefetch = TimelinePrefetch(notesApi, scope)
+    val savedTimelines: SavedTimelineStore = EncryptedSavedTimelineStore(
+        file = { File(application.noBackupFilesDir, EncryptedSavedTimelineStore.FILE_NAME) },
+        cipher = KeystoreBlobCipher(EncryptedSavedTimelineStore.KEY_ALIAS),
+    )
     val linkPreviews: LinkPreviewSource = CachingLinkPreviews(HttpLinkPreviewApi(http) { Locale.getDefault().toLanguageTag() }, scope)
     val emojiRepository = EmojiRepository(HttpInstanceApi(http), { File(application.cacheDir, "instance") }, scope)
     val unicodeEmoji: UnicodeEmojiSource = AssetUnicodeEmojiSource(application.assets, { File(application.noBackupFilesDir, "emoji-glyphs") })
@@ -217,9 +229,12 @@ class AppContainer(application: Application) {
         if (sessionService.state.value != SessionState.Restoring) return
         scope.launch {
             val token = sessionService.token() ?: return@launch
-            if (sessionService.state.value == SessionState.Restoring) {
-                timelinePrefetch.start(token, TimelineKind.Home, FeedViewModel.PAGE_SIZE)
-            }
+            if (sessionService.state.value != SessionState.Restoring) return@launch
+            timelinePrefetch.start(token, TimelineKind.Home, FeedViewModel.PAGE_SIZE)
+            val accountId = sessionService.accountId() ?: return@launch
+            val saved = savedTimelines.read(accountId) ?: return@launch
+            timelinePrefetch.offerSaved(token, saved)
+            if (!sessionService.openEarly()) timelinePrefetch.dropSaved()
         }
     }
 
@@ -227,6 +242,10 @@ class AppContainer(application: Application) {
         http.onPermissionDenied = { scope.launch { sessionService.markScopesStale() } }
         scope.launch { androidNotifier.ensureChannels() }
         scope.launch { okHttpClient }
+    }
+
+    private companion object {
+        const val MAX_REQUESTS_PER_HOST = 16
     }
 }
 
@@ -246,7 +265,7 @@ class ZenithApplication : Application(), SingletonImageLoader.Factory, Configura
         container.widgetUpdater.start(container.scope)
         container.launcherShortcuts.start()
         container.appNightMode.start(container.scope)
-        SignOutWipe(cacheDir = { cacheDir }, clearImageCaches = ::clearImageCaches)
+        SignOutWipe(cacheDir = { cacheDir }, clearImageCaches = ::clearImageCaches, clearSavedTimeline = container.savedTimelines::clear)
             .start(container.scope, container.sessionService.state)
     }
 

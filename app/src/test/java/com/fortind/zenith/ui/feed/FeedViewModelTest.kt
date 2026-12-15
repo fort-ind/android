@@ -30,6 +30,8 @@ import com.fortind.zenith.notifications.FakeTokenStore
 import com.fortind.zenith.notifications.FakeUserApi
 import com.fortind.zenith.timeline.Bookmark
 import com.fortind.zenith.timeline.FakeNotesApi
+import com.fortind.zenith.timeline.FakeSavedTimelineStore
+import com.fortind.zenith.timeline.SavedTimeline
 import com.fortind.zenith.timeline.FakeTimelineStream
 import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.timeline.NoteListKey
@@ -138,6 +140,7 @@ class FeedViewModelTest {
         val recents = FakeRecents()
         val moderation = FakeModerationApi()
         val prefetch = prefetchScope?.let { TimelinePrefetch(api, it) }
+        val saved = FakeSavedTimelineStore()
         val viewModelCreated = lazy {
             FeedViewModel(
                 session,
@@ -152,6 +155,7 @@ class FeedViewModelTest {
                 muteDispatcher = Dispatchers.Unconfined,
                 windows = windows,
                 prefetch = prefetch,
+                savedTimelines = saved,
             )
         }
         val viewModel by viewModelCreated
@@ -341,6 +345,179 @@ class FeedViewModelTest {
         assertEquals(listOf("n3", "n2", "n1"), timeline.items.map { it.id })
         val firstPages = f.api.calls.filter { it.kind == TimelineKind.Home && it.untilId == null && it.sinceId == null }
         assertEquals(firstPages.joinToString { "${it.token}:${it.limit}" }, 1, firstPages.size)
+    }
+
+    private fun Fixture.openWithSavedPage(saved: List<Note>, fresh: List<Note>, softMuted: Map<String, List<String>> = emptyMap()) {
+        api.timelines[TimelineKind.Home] = fresh
+        prefetch!!.start("token", TimelineKind.Home, FeedViewModel.PAGE_SIZE)
+        prefetch.offerSaved("token", SavedTimeline("me", NOW_MILLIS, saved, softMuted))
+        assertTrue(session.openEarly())
+    }
+
+    private fun FakeNotesApi.homeFirstPages() = calls.filter { it.kind == TimelineKind.Home && it.untilId == null && it.sinceId == null }
+
+    @Test
+    fun aSavedPageShowsBeforeTheProfileAndAsksForNothingUntilItArrives() = runTest {
+        val f = prefetchFixture()
+        f.openWithSavedPage(saved = page(3, 2, 1), fresh = page(5, 4, 3))
+
+        val shown = f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        assertEquals(listOf("n3", "n2", "n1"), shown.items.map { it.id })
+        assertEquals(1, f.api.homeFirstPages().size)
+        assertTrue(f.saved.writes.isEmpty())
+    }
+
+    @Test
+    fun theFreshPageJoinsTheSavedOneWhenTheProfileArrives() = runTest {
+        val f = prefetchFixture()
+        f.openWithSavedPage(saved = page(3, 2, 1), fresh = page(5, 4, 3))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        val events = collectEvents(f.viewModel)
+
+        f.session.restore()
+
+        val merged = f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.size == 5 }
+        assertEquals(listOf("n5", "n4", "n3", "n2", "n1"), merged.items.map { it.id })
+        assertEquals("n1", merged.cursor)
+        assertEquals(1, f.api.homeFirstPages().size)
+        assertTrue(events.contains(FeedEvent.ScrollToTop(TimelineKind.Home)))
+    }
+
+    @Test
+    fun aFreshPageThatDoesNotReachTheSavedOneReplacesIt() = runTest {
+        val f = prefetchFixture()
+        f.openWithSavedPage(saved = page(3, 2, 1), fresh = page(9, 8, 7))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        f.session.restore()
+
+        val replaced = f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.first().id == "n9" }
+        assertEquals(listOf("n9", "n8", "n7"), replaced.items.map { it.id })
+    }
+
+    @Test
+    fun wordsMutedSinceTheSaveHideSavedPostsOnceTheProfileArrives() = runTest {
+        val f = prefetchFixture(settings = muted(soft = "soft", hard = "hide"))
+        f.openWithSavedPage(
+            saved = listOf(testNote("n3", text = "plain"), testNote("n2", text = "hide this"), testNote("n1", text = "soft one")),
+            fresh = listOf(testNote("n4", text = "plain"), testNote("n3", text = "plain")),
+        )
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        f.session.restore()
+
+        val filtered = f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.first().id == "n4" }
+        assertEquals(listOf("n4", "n3", "n1"), filtered.items.map { it.id })
+        assertEquals(mapOf("n1" to listOf("soft")), filtered.softMuted)
+    }
+
+    @Test
+    fun aSoftMuteThatWasLiftedSinceTheSaveIsLifted() = runTest {
+        val f = prefetchFixture()
+        f.openWithSavedPage(saved = page(2, 1), fresh = page(3, 2), softMuted = mapOf("n1" to listOf("old")))
+        assertEquals(mapOf("n1" to listOf("old")), f.viewModel.awaitTimeline(TimelineKind.Home).softMuted)
+
+        f.session.restore()
+
+        val lifted = f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.first().id == "n3" }
+        assertTrue(lifted.softMuted.isEmpty())
+    }
+
+    @Test
+    fun postsStreamedOverASavedPageWaitForTheMutesAndAreCaughtUpAfter() = runTest {
+        val f = prefetchFixture(settings = muted(hard = "hide"))
+        f.openWithSavedPage(saved = page(3, 2, 1), fresh = page(5, 4, 3))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.startStreaming()
+        f.api.timelines[TimelineKind.Home] = listOf(testNote("n7", text = "plain"), testNote("n6", text = "hide me")) + page(5, 4, 3)
+
+        f.stream.events.emit(TimelineStreamEvent.Connected)
+        f.stream.events.emit(TimelineStreamEvent.Posted(testNote("n6", text = "hide me")))
+        assertEquals(listOf("n3", "n2", "n1"), f.viewModel.homeIds())
+        assertTrue(f.api.calls.none { it.sinceId != null })
+
+        f.session.restore()
+
+        val caughtUp = f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.first().id == "n7" }
+        assertEquals(listOf("n7", "n5", "n4", "n3", "n2", "n1"), caughtUp.items.map { it.id })
+        assertEquals("n5", f.api.calls.last().sinceId)
+    }
+
+    @Test
+    fun pullingASavedPageWhileTheProfileIsMissingAsksForTheProfile() = runTest {
+        val f = prefetchFixture()
+        f.openWithSavedPage(saved = page(3, 2, 1), fresh = page(4, 3))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        f.viewModel.refresh()
+
+        val merged = f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.first().id == "n4" && !it.refreshing }
+        assertEquals(listOf("n4", "n3", "n2", "n1"), merged.items.map { it.id })
+        assertEquals(1, f.userApi.fetches.get())
+    }
+
+    @Test
+    fun loadingOlderPostsWaitsWhileASavedPageIsShown() = runTest {
+        val f = prefetchFixture()
+        f.openWithSavedPage(saved = page(3, 2, 1), fresh = page(4, 3))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        f.viewModel.loadMore(TimelineKind.Home)
+
+        assertTrue(f.api.calls.none { it.untilId != null })
+    }
+
+    @Test
+    fun aSavedPageOfferedForAnotherTokenIsNotShown() = runTest {
+        val f = prefetchFixture()
+        f.api.timelines[TimelineKind.Home] = page(5, 4)
+        f.prefetch!!.offerSaved("old-token", SavedTimeline("me", NOW_MILLIS, page(3, 2, 1), emptyMap()))
+        f.session.openEarly()
+
+        val shown = f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        assertEquals(listOf("n5", "n4"), shown.items.map { it.id })
+    }
+
+    @Test
+    fun theFirstHomePageIsSavedOnceTheMutesAreKnown() = runTest {
+        val f = Fixture("token", 0, muted(soft = "soft", hard = "hide"), WindowLink.Alone).also(fixtures::add)
+        f.api.rawSnapshots = true
+        f.api.timelines[TimelineKind.Home] = listOf(testNote("n3", text = "plain"), testNote("n2", text = "soft one"), testNote("n1", text = "hide this"))
+        f.session.restore()
+
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        val write = f.saved.writes.single()
+        assertEquals("me", write.accountId)
+        assertEquals("raw[n3,n2,n1]", write.raw)
+        assertEquals(listOf("n3", "n2"), write.kept)
+        assertEquals(mapOf("n2" to listOf("soft")), write.softMuted)
+    }
+
+    @Test
+    fun nothingIsSavedWhileTheProfileIsUnknown() = runTest {
+        val f = fixture(offline = true)
+        f.api.rawSnapshots = true
+        f.api.timelines[TimelineKind.Home] = page(2, 1)
+
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        assertTrue(f.saved.writes.isEmpty())
+    }
+
+    @Test
+    fun theSavedPageIsRefreshedFromTheFreshOne() = runTest {
+        val f = prefetchFixture()
+        f.api.rawSnapshots = true
+        f.openWithSavedPage(saved = page(3, 2, 1), fresh = page(5, 4, 3))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+
+        f.session.restore()
+
+        f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.size == 5 }
+        assertEquals(listOf("n5", "n4", "n3"), f.saved.writes.single().kept)
     }
 
     @Test
