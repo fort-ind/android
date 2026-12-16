@@ -120,6 +120,7 @@ data class Note(
     val isHidden: Boolean,
     val deleted: Boolean = false,
     val visibleUserIds: List<String> = emptyList(),
+    val mentionHandles: List<String> = emptyList(),
 ) {
     val isPureRenote: Boolean
         get() = renote != null && text == null && cw == null && files.isEmpty() && poll == null
@@ -166,6 +167,9 @@ fun parseNote(json: JSONObject, depth: Int = 0): Note? {
         remoteUrl = json.optStringOrNull("url") ?: json.optStringOrNull("uri"),
         isHidden = json.optBoolean("isHidden"),
         visibleUserIds = json.optJSONArray("visibleUserIds")?.strings().orEmpty(),
+        mentionHandles = json.optJSONObject("mentionHandles")?.let { handles ->
+            handles.keys().asSequence().mapNotNull(handles::optStringOrNull).toList()
+        }.orEmpty(),
     )
 }
 

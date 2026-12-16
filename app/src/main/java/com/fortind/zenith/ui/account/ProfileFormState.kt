@@ -1,6 +1,7 @@
 package com.fortind.zenith.ui.account
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,11 +15,11 @@ class FieldRow(val id: Long, name: String, value: String) {
     val value = TextFieldState(value)
 }
 
-class ProfileFormState(user: CurrentUser) {
-    val name = TextFieldState(user.name.orEmpty())
-    val bio = TextFieldState(user.description.orEmpty())
-    val location = TextFieldState(user.location.orEmpty())
-    var birthday by mutableStateOf(user.birthday)
+class ProfileFormState(private var base: CurrentUser) {
+    val name = TextFieldState(base.name.orEmpty())
+    val bio = TextFieldState(base.description.orEmpty())
+    val location = TextFieldState(base.location.orEmpty())
+    var birthday by mutableStateOf(base.birthday)
     val fields = mutableStateListOf<FieldRow>()
     var avatarUri by mutableStateOf<String?>(null)
     var bannerUri by mutableStateOf<String?>(null)
@@ -26,7 +27,22 @@ class ProfileFormState(user: CurrentUser) {
     private var nextId = 0L
 
     init {
-        user.fields.forEach { addField(it.name, it.value) }
+        base.fields.forEach { addField(it.name, it.value) }
+    }
+
+    fun adopt(user: CurrentUser) {
+        if (user.id != base.id) return
+        val edit = toForm().diff(base)
+        val previous = base
+        base = user
+        if (edit.name == null && user.name != previous.name) name.setTextAndPlaceCursorAtEnd(user.name.orEmpty())
+        if (edit.description == null && user.description != previous.description) bio.setTextAndPlaceCursorAtEnd(user.description.orEmpty())
+        if (edit.location == null && user.location != previous.location) location.setTextAndPlaceCursorAtEnd(user.location.orEmpty())
+        if (edit.birthday == null) birthday = user.birthday
+        if (edit.fields == null && user.fields != previous.fields) {
+            fields.clear()
+            user.fields.forEach { addField(it.name, it.value) }
+        }
     }
 
     fun addField(name: String = "", value: String = "") {

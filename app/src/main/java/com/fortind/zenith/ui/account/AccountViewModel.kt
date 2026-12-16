@@ -10,6 +10,7 @@ import com.fortind.zenith.account.AccountApi
 import com.fortind.zenith.account.ProfileEdit
 import com.fortind.zenith.auth.CurrentUser
 import com.fortind.zenith.auth.TokenRejectedException
+import com.fortind.zenith.auth.SessionState
 import com.fortind.zenith.auth.UserSessionService
 import com.fortind.zenith.drive.DriveApi
 import com.fortind.zenith.media.MediaCompressor
@@ -78,6 +79,9 @@ class AccountViewModel(
                 form = null
                 _saveState.value = ProfileSaveState()
             }
+        }
+        viewModelScope.launch {
+            session.state.collect { state -> (state as? SessionState.SignedIn)?.user?.let { form?.adopt(it) } }
         }
     }
 

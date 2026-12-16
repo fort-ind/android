@@ -293,7 +293,7 @@ private fun NoteMain(
 
 @Composable
 private fun RenoteHeader(note: Note, environment: NoteEnvironment) {
-    val nameEnvironment = remember(note.user, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(note.user)) }
+    val nameEnvironment = remember(note.user, environment.mfm) { environment.mfm.writtenBy(note.user, environment.userEmoji(note.user)) }
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -336,7 +336,7 @@ private fun ReplyContext(parent: Note) {
 
 @Composable
 fun NoteHeader(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks? = null) {
-    val nameEnvironment = remember(note.user, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(note.user)) }
+    val nameEnvironment = remember(note.user, environment.mfm) { environment.mfm.writtenBy(note.user, environment.userEmoji(note.user)) }
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         MfmContent(
@@ -415,7 +415,7 @@ private fun NoteContent(note: Note, environment: NoteEnvironment, callbacks: Not
         NoteBody(note, environment, callbacks, focal, reveal)
         return
     }
-    val textEnvironment = remember(note.id, environment.mfm) { environment.mfm.withEmoji(environment.noteEmoji(note)) }
+    val textEnvironment = remember(note.id, note.mentionHandles, environment.mfm) { environment.mfm.writtenIn(note, environment.noteEmoji(note)) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (cw.isEmpty()) {
             Text(stringResource(R.string.note_cw_default), style = MaterialTheme.typography.bodyLarge)
@@ -448,7 +448,7 @@ private fun CwToggle(shown: Boolean, onToggle: () -> Unit) {
 
 @Composable
 private fun NoteBody(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks, focal: Boolean, reveal: NoteReveal) {
-    val textEnvironment = remember(note.id, environment.mfm) { environment.mfm.withEmoji(environment.noteEmoji(note)) }
+    val textEnvironment = remember(note.id, note.mentionHandles, environment.mfm) { environment.mfm.writtenIn(note, environment.noteEmoji(note)) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (note.textMfm.isNotEmpty()) {
             if (!focal && note.isLong()) {
@@ -503,7 +503,7 @@ private fun CollapsibleText(note: Note, environment: MfmEnvironment, expanded: B
 @Composable
 private fun QuoteCard(quoted: Note, environment: NoteEnvironment, callbacks: NoteCallbacks) {
     var hovered by remember { mutableStateOf(false) }
-    val textEnvironment = remember(quoted.id, environment.mfm) { environment.mfm.withEmoji(environment.noteEmoji(quoted)) }
+    val textEnvironment = remember(quoted.id, quoted.mentionHandles, environment.mfm) { environment.mfm.writtenIn(quoted, environment.noteEmoji(quoted)) }
     Surface(
         onClick = { callbacks.openThread(quoted) },
         enabled = !quoted.deleted,

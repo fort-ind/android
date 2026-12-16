@@ -11,6 +11,8 @@ object Reactions {
         return key.substring(1, key.length - 1).substringBefore('@')
     }
 
+    fun shortText(key: String): String = customName(key)?.let { ":$it:" } ?: key
+
     fun spokenName(key: String): String = customName(key)?.let(::spokenEmojiName) ?: key
 
     fun spokenEmojiName(name: String): String =

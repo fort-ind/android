@@ -57,6 +57,7 @@ import com.fortind.zenith.timeline.mapNote
 import com.fortind.zenith.timeline.mergeChronological
 import com.fortind.zenith.timeline.mergeNewer
 import com.fortind.zenith.timeline.mergeOlder
+import com.fortind.zenith.timeline.MyReactions
 import com.fortind.zenith.timeline.trimNewest
 import com.fortind.zenith.timeline.trimOldest
 import com.fortind.zenith.timeline.removeAuthoredBy
@@ -153,7 +154,7 @@ class FeedViewModel(
     private val threadCache = object : LinkedHashMap<String, ThreadState>(THREAD_CACHE_SIZE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ThreadState>?) = size > THREAD_CACHE_SIZE
     }
-    private val confirmedReactions = HashMap<String, String?>()
+    private val myReactions = MyReactions(REACTION_SETTLE_MS, clock)
     private val reactionJobs = HashMap<String, Job>()
     private val reactionMutex = Mutex()
     private val voting = HashSet<String>()
@@ -169,6 +170,7 @@ class FeedViewModel(
     private var settingsReadAt = clock()
     private var savedShown = false
     private var catchUpAfterSaved = false
+    private var freshHomeOwed = false
 
     private val token: String? get() = (auth as? FeedAuth.SignedIn)?.token
 
@@ -341,7 +343,7 @@ class FeedViewModel(
             return
         }
         if (timeline.pending.isEmpty()) return
-        updateTimeline(kind) { it.mergedAtHead(it.pending).copy(pending = emptyList()) }
+        mergePending(kind)
         _events.trySend(FeedEvent.ScrollToTop(kind))
     }
 
@@ -350,11 +352,12 @@ class FeedViewModel(
         atTop[kind] = isAtTop
         if (isAtTop && !was) {
             val timeline = _uiState.value.timeline(kind)
-            if (timeline.pending.isNotEmpty() && !timeline.gap && !timeline.headTrimmed) {
-                updateTimeline(kind) { it.mergedAtHead(it.pending).copy(pending = emptyList()) }
-            }
+            if (timeline.pending.isNotEmpty() && !timeline.gap && !timeline.headTrimmed) mergePending(kind)
         }
     }
+
+    private fun mergePending(kind: TimelineKind) =
+        updateTimeline(kind) { it.mergedAtHead(it.pending).copy(pending = emptyList()).withinWindow(MAX_LOADED) }
 
     fun setVisibleNotes(kind: TimelineKind, noteIds: Set<String>) {
         if (kind != selected.value) return
@@ -392,7 +395,7 @@ class FeedViewModel(
                         repliesCursor = replies.lastOrNull()?.id,
                     )
                     val shown = _uiState.value.thread?.takeIf { it.noteId == noteId }
-                    val merged = loaded.keepingOpened(shown)
+                    val merged = loaded.keepingOpened(shown).withMyReactions()
                     threadCache[noteId] = merged
                     _uiState.update { state -> if (state.thread?.noteId == noteId) state.copy(thread = merged) else state }
                     merged.branches.forEach { (parentId, branch) ->
@@ -443,9 +446,9 @@ class FeedViewModel(
     private fun updateReplies(threadId: String, transform: (ThreadState) -> ThreadState) {
         _uiState.update { state ->
             val thread = state.thread
-            if (thread?.noteId == threadId) state.copy(thread = transform(thread)) else state
+            if (thread?.noteId == threadId) state.copy(thread = transform(thread).withMyReactions()) else state
         }
-        threadCache[threadId]?.let { threadCache[threadId] = transform(it) }
+        threadCache[threadId]?.let { threadCache[threadId] = transform(it).withMyReactions() }
     }
 
     fun toggleBranch(parentId: String) {
@@ -497,7 +500,7 @@ class FeedViewModel(
 
     private fun updateBranch(threadId: String, parentId: String, transform: (ReplyBranch) -> ReplyBranch) {
         val apply = { thread: ThreadState ->
-            thread.copy(branches = thread.branches + (parentId to transform(thread.branches[parentId] ?: ReplyBranch())))
+            thread.copy(branches = thread.branches + (parentId to transform(thread.branches[parentId] ?: ReplyBranch()))).withMyReactions()
         }
         _uiState.update { state ->
             val thread = state.thread
@@ -1121,6 +1124,7 @@ class FeedViewModel(
             is WindowEvent.NotePosted -> if (event.edited) applyEdit(event.note) else applyCreated(event.note)
             is WindowEvent.NoteDeleted -> removeEverywhere(event.noteId)
             is WindowEvent.MyReaction -> if (reactionJobs[event.noteId]?.isActive != true) {
+                myReactions.settle(event.noteId, event.reaction)
                 mutateEverywhere(event.noteId) { it.withMyReaction(event.reaction) }
                 forgetThreadReactions(event.noteId)
             }
@@ -1198,6 +1202,7 @@ class FeedViewModel(
     private fun showSavedPage(next: FeedAuth) {
         savedShown = false
         catchUpAfterSaved = false
+        freshHomeOwed = false
         val signedIn = next as? FeedAuth.SignedIn ?: return
         if (signedIn.userId != null) return
         val saved = prefetch?.takeSaved(signedIn.token) ?: return
@@ -1231,10 +1236,25 @@ class FeedViewModel(
                 if (authGeneration == generation) {
                     savedShown = false
                     catchUpAfterSaved = false
+                    freshHomeOwed = true
+                    updateTimeline(kind) { it.copy(gap = true) }
+                    retryFreshHomeLater(generation)
                 }
                 handleFailure(e) {}
             }
         }
+    }
+
+    private fun retryFreshHomeLater(generation: Int) {
+        viewModelScope.launch {
+            delay(FRESH_HOME_RETRY_MS)
+            if (authGeneration == generation) retryFreshHome()
+        }
+    }
+
+    private fun retryFreshHome() {
+        val kind = TimelineKind.Home
+        if (freshHomeOwed && atTop[kind] == true && !_uiState.value.timeline(kind).refreshing) reload(kind)
     }
 
     private fun TimelineState.withFreshHead(page: TimelinePage): TimelineState {
@@ -1298,7 +1318,7 @@ class FeedViewModel(
         threadCache.clear()
         reactionJobs.values.forEach { it.cancel() }
         reactionJobs.clear()
-        confirmedReactions.clear()
+        myReactions.clear()
         listJobs.values.forEach { it.cancel() }
         listJobs.clear()
         listsUsed.clear()
@@ -1357,7 +1377,11 @@ class FeedViewModel(
             when (event) {
                 TimelineStreamEvent.Connected -> {
                     val timeline = _uiState.value.timeline(kind)
-                    if (timeline.status == TimelineStatus.Ready && timeline.items.isNotEmpty()) catchUp(kind, toTop = false)
+                    when {
+                        timeline.status != TimelineStatus.Ready || timeline.items.isEmpty() -> Unit
+                        kind == TimelineKind.Home && freshHomeOwed && atTop[kind] == true -> retryFreshHome()
+                        else -> catchUp(kind, toTop = false)
+                    }
                 }
                 is TimelineStreamEvent.Posted -> onPosted(kind, event.note)
             }
@@ -1377,11 +1401,12 @@ class FeedViewModel(
                 timeline.status != TimelineStatus.Ready -> current
                 timeline.items.any { it.id == note.id } -> timeline.copy(unconfirmed = timeline.unconfirmed - note.id)
                 timeline.headTrimmed -> current
-                atTop[kind] == true && !timeline.gap -> timeline.mergedAtHead(listOf(note))
+                atTop[kind] == true && !timeline.gap -> timeline.mergedAtHead(listOf(note)).withinWindow(MAX_LOADED)
                 timeline.pending.size >= MAX_PENDING -> timeline.copy(gap = true)
                 else -> timeline.copy(pending = mergeNewer(timeline.pending, listOf(note)))
             }
         }
+        if (kind == TimelineKind.Home) retryFreshHome()
     }
 
     private suspend fun applyMutes(notes: List<Note>): MutedPage {
@@ -1509,6 +1534,7 @@ class FeedViewModel(
                 val page = fetchTimeline(kind, untilId = null, firstPage = snapshot?.notes)
                 if (authGeneration != generation) return@launch
                 updateTimeline(kind) { page.toState() }
+                if (kind == TimelineKind.Home) freshHomeOwed = false
                 _events.trySend(FeedEvent.ScrollToTop(kind))
                 saveHome(snapshot, page)
             } catch (e: IOException) {
@@ -1554,7 +1580,7 @@ class FeedViewModel(
                             refreshing = false,
                             gap = current.gap || overflow,
                             softMuted = softMuted,
-                        )
+                        ).withinWindow(MAX_LOADED)
                     } else {
                         current.copy(
                             pending = mergeNewer(current.pending, muted.kept.filterNot { note -> current.items.any { it.id == note.id } }),
@@ -1598,27 +1624,27 @@ class FeedViewModel(
     private fun setMyReaction(note: Note, desired: String?) {
         val token = token ?: return requireSignIn()
         val noteId = note.id
-        if (!confirmedReactions.containsKey(noteId)) confirmedReactions[noteId] = note.myReaction
+        val generation = authGeneration
+        myReactions.choose(noteId, shown = note.myReaction, desired = desired)
         mutateEverywhere(noteId) { it.withMyReaction(desired) }
         forgetThreadReactions(noteId)
         reactionJobs[noteId]?.cancel()
         reactionJobs[noteId] = viewModelScope.launch {
             delay(reactionDebounceMs)
-            reconcileReaction(noteId, token)
+            reconcileReaction(noteId, token, generation)
         }
     }
 
-    private suspend fun reconcileReaction(noteId: String, token: String) = reactionMutex.withLock {
-        val confirmed = confirmedReactions[noteId]
-        val desired = findAnywhere(noteId)?.myReaction
-        if (Reactions.sameReaction(confirmed, desired)) {
-            confirmedReactions.remove(noteId)
+    private suspend fun reconcileReaction(noteId: String, token: String, generation: Int) = reactionMutex.withLock {
+        val choice = myReactions.unsent(noteId) ?: return@withLock
+        val desired = choice.desired
+        if (Reactions.sameReaction(choice.confirmed, desired)) {
+            myReactions.withdraw(noteId, choice)
             return@withLock
         }
         val apiReaction = desired?.let { Reactions.toApi(it, instance.emojis.value?.names) }
         if (desired != null && apiReaction == null) {
-            val restore = confirmedReactions.remove(noteId)
-            mutateEverywhere(noteId) { it.withMyReaction(restore) }
+            withdrawReaction(noteId, choice)
             _events.trySend(FeedEvent.ReactionFailed)
             return@withLock
         }
@@ -1626,14 +1652,18 @@ class FeedViewModel(
             withContext(NonCancellable) {
                 if (apiReaction != null) reactTolerant(token, noteId, apiReaction) else unreactTolerant(token, noteId)
             }
-            confirmedReactions[noteId] = desired
+            if (authGeneration != generation) return@withLock
+            myReactions.settle(noteId, desired)
             windows.publish(WindowEvent.MyReaction(noteId, desired))
-            if (Reactions.sameReaction(findAnywhere(noteId)?.myReaction, desired)) confirmedReactions.remove(noteId)
         } catch (e: IOException) {
-            val restore = confirmedReactions.remove(noteId)
-            mutateEverywhere(noteId) { it.withMyReaction(restore) }
+            if (authGeneration != generation) return@withLock
+            withdrawReaction(noteId, choice)
             handleNoteFailure(noteId, e) { _events.trySend(if (e.isRateLimited) FeedEvent.RateLimited else FeedEvent.ReactionFailed) }
         }
+    }
+
+    private fun withdrawReaction(noteId: String, choice: MyReactions.Choice) {
+        if (myReactions.withdraw(noteId, choice)) mutateEverywhere(noteId) { it.withMyReaction(choice.confirmed) }
     }
 
     private suspend fun unreactTolerant(token: String, noteId: String) {
@@ -1665,11 +1695,7 @@ class FeedViewModel(
     private fun mutateEverywhere(noteId: String, transform: (Note) -> Note) {
         _uiState.update { state ->
             state.copy(
-                lists = state.lists.mapValues { (_, timeline) ->
-                    val items = timeline.items.mapNote(noteId, transform)
-                    val pending = timeline.pending.mapNote(noteId, transform)
-                    if (items === timeline.items && pending === timeline.pending) timeline else timeline.copy(items = items, pending = pending)
-                },
+                lists = state.lists.mapValues { (_, timeline) -> timeline.mapNotes { it.mapNote(noteId, transform) } },
                 thread = state.thread?.mapNotes { it.mapNote(noteId, transform) },
             )
         }
@@ -1693,8 +1719,10 @@ class FeedViewModel(
         updateList(NoteListKey.Timeline(kind), transform)
 
     private fun updateList(key: NoteListKey, transform: (TimelineState) -> TimelineState) {
-        _uiState.update { state -> state.copy(lists = state.lists + (key to transform(state.list(key)))) }
+        _uiState.update { state -> state.copy(lists = state.lists + (key to transform(state.list(key)).mapNotes(myReactions::applyTo))) }
     }
+
+    private fun ThreadState.withMyReactions(): ThreadState = mapNotes(myReactions::applyTo)
 
     private fun handleNoteFailure(noteId: String, error: IOException, onOther: () -> Unit) {
         if (error is HttpStatusException && error.apiErrorCode == ApiErrorCodes.NO_SUCH_NOTE) {
@@ -1723,6 +1751,8 @@ class FeedViewModel(
         const val THREAD_CACHE_SIZE = 8
         const val MAX_SECONDARY_LISTS = 16
         const val REACTION_DEBOUNCE_MS = 600L
+        const val REACTION_SETTLE_MS = 10_000L
+        const val FRESH_HOME_RETRY_MS = 5_000L
         const val HARD_MUTE_EXTRA_PAGES = 4
         const val THREAD_PEOPLE_PAGE = 20
         const val SETTINGS_REFRESH_MS = 15 * 60 * 1_000L

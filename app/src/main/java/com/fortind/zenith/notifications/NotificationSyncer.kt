@@ -36,7 +36,7 @@ class NotificationSyncer(
         val token = session.token() ?: return SyncOutcome.Done
         return try {
             val page = api.fetch(token, null, null, SYNC_PAGE_SIZE)
-            val newest = page.maxOfOrNull { it.createdAtMillis } ?: return SyncOutcome.Done
+            val newest = page.newestMillis()
             val unread = if (needsUnreadCount(page)) api.unreadCount(token) else null
             val baseline = syncStore.lastSeenMillis()
             syncStore.advanceLastSeenMillis(newest)
@@ -72,13 +72,15 @@ class NotificationSyncer(
         if (!settings.settings.first().systemNotifications) return
         val token = session.token() ?: return
         try {
-            val newest = api.fetch(token, null, null, SYNC_PAGE_SIZE).maxOfOrNull { it.createdAtMillis }
-            if (newest != null) syncStore.advanceLastSeenMillis(newest)
+            syncStore.advanceLastSeenMillis(api.fetch(token, null, null, SYNC_PAGE_SIZE).newestMillis())
         } catch (_: IOException) {
         }
     }
 
+    private fun List<FortNotification>.newestMillis(): Long = maxOfOrNull { it.createdAtMillis } ?: NOTHING_YET_MILLIS
+
     private companion object {
         const val SYNC_PAGE_SIZE = 30
+        const val NOTHING_YET_MILLIS = 1L
     }
 }

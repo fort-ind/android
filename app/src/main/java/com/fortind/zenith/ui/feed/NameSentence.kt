@@ -30,7 +30,7 @@ fun PersonNameSentence(
         return
     }
     val sentence = stringResource(template, NAME_SLOT)
-    val nameEnvironment = remember(person, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(person)) }
+    val nameEnvironment = remember(person, environment.mfm) { environment.mfm.writtenBy(person, environment.userEmoji(person)) }
     val nodes = remember(sentence, person) { nameSentenceNodes(sentence, person.nameMfm.ifEmpty { listOf(MfmText(person.displayName)) }) }
     MfmContent(nodes = nodes, environment = nameEnvironment, modifier = modifier, style = style, color = color, maxLines = maxLines)
 }

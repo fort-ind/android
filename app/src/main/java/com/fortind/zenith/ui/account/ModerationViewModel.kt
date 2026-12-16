@@ -15,6 +15,7 @@ import com.fortind.zenith.net.MissingPermissionException
 import com.fortind.zenith.net.isRateLimited
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,9 +69,15 @@ class ModerationViewModel(
     private val _events = Channel<ModerationEvent>(Channel.BUFFERED)
     val events: Flow<ModerationEvent> = _events.receiveAsFlow()
 
+    private val listJobs = HashMap<ModerationKind, Job>()
+
     init {
         viewModelScope.launch {
-            session.credentialsVersion.drop(1).collect { _uiState.value = ModerationUiState() }
+            session.credentialsVersion.drop(1).collect {
+                listJobs.values.forEach(Job::cancel)
+                listJobs.clear()
+                _uiState.value = ModerationUiState()
+            }
         }
     }
 
@@ -79,9 +86,16 @@ class ModerationViewModel(
         refresh(kind)
     }
 
+    fun opened(kind: ModerationKind) {
+        if (_uiState.value.list(kind).status == ListStatus.Loading) return
+        refresh(kind)
+    }
+
     fun refresh(kind: ModerationKind) {
-        update(kind) { it.copy(status = ListStatus.Loading, loadMoreFailed = false) }
-        viewModelScope.launch {
+        val quiet = _uiState.value.list(kind).status == ListStatus.Ready
+        update(kind) { it.copy(status = if (quiet) ListStatus.Ready else ListStatus.Loading, loadingMore = false, loadMoreFailed = false) }
+        listJobs[kind]?.cancel()
+        listJobs[kind] = viewModelScope.launch {
             try {
                 val token = session.token()
                 if (token == null) {
@@ -90,11 +104,11 @@ class ModerationViewModel(
                     return@launch
                 }
                 val items = api.list(token, kind, untilId = null, limit = PAGE_SIZE)
-                update(kind) { ModerationList(status = ListStatus.Ready, items = items, endReached = items.isEmpty()) }
+                update(kind) { it.withFirstPage(items) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                update(kind) { it.copy(status = ListStatus.Failed) }
+                if (!quiet) update(kind) { it.copy(status = ListStatus.Failed) }
                 handleAuthFailure(e)
             }
         }
@@ -105,7 +119,8 @@ class ModerationViewModel(
         if (current.status != ListStatus.Ready || current.loadingMore || current.endReached) return
         val cursor = current.items.lastOrNull()?.id ?: return
         update(kind) { it.copy(loadingMore = true, loadMoreFailed = false) }
-        viewModelScope.launch {
+        listJobs[kind]?.cancel()
+        listJobs[kind] = viewModelScope.launch {
             try {
                 val token = session.token() ?: return@launch update(kind) { it.copy(loadingMore = false, loadMoreFailed = true) }
                 val page = api.list(token, kind, untilId = cursor, limit = PAGE_SIZE)
@@ -182,6 +197,16 @@ class ModerationViewModel(
             true
         }
         else -> false
+    }
+
+    private fun ModerationList.withFirstPage(page: List<ModerationEntry>): ModerationList {
+        val overlap = page.lastOrNull()?.let { last -> items.indexOfFirst { it.id == last.id } } ?: -1
+        val older = if (overlap >= 0) items.drop(overlap + 1) else emptyList()
+        return ModerationList(
+            status = ListStatus.Ready,
+            items = page + older,
+            endReached = page.isEmpty() || (older.isNotEmpty() && endReached),
+        )
     }
 
     private fun update(kind: ModerationKind, transform: (ModerationList) -> ModerationList) {

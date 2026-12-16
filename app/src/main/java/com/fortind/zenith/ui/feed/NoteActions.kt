@@ -200,20 +200,20 @@ internal fun ReactionChip(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = sizing.heightIn(min = 32.dp).padding(horizontal = 10.dp),
         ) {
-            ReactionGlyph(reactionKey, note, environment, sizeDp = 18)
+            ReactionGlyph(reactionKey, note.reactionEmojis, environment, sizeDp = 18)
             Text(count.toString(), style = MaterialTheme.typography.labelLarge)
         }
     }
 }
 
 @Composable
-fun ReactionGlyph(reactionKey: String, note: Note?, environment: NoteEnvironment, sizeDp: Int) {
+fun ReactionGlyph(reactionKey: String, emojis: Map<String, String>, environment: NoteEnvironment, sizeDp: Int) {
     val name = Reactions.customName(reactionKey)
     if (name == null) {
         Text(reactionKey, style = MaterialTheme.typography.titleMedium)
         return
     }
-    val url = Reactions.emojiUrl(reactionKey, note?.reactionEmojis.orEmpty(), environment.emojiUrl)
+    val url = Reactions.emojiUrl(reactionKey, emojis, environment.emojiUrl)
     if (url == null) {
         Text(":$name:", style = MaterialTheme.typography.labelMedium)
         return

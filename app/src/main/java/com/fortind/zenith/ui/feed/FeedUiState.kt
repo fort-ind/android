@@ -10,6 +10,7 @@ import com.fortind.zenith.timeline.mergeChronological
 import com.fortind.zenith.timeline.mergeNewer
 import com.fortind.zenith.timeline.NewestFirst
 import com.fortind.zenith.timeline.OldestFirst
+import com.fortind.zenith.timeline.trimOldest
 
 enum class TimelineStatus { Idle, Loading, Ready, Failed, Unavailable, SignInRequired }
 
@@ -40,6 +41,19 @@ data class TimelineState(
         if (unconfirmed.isEmpty()) return copy(items = merged)
         return copy(items = merged.sortedWith(NewestFirst), unconfirmed = unconfirmed - incoming.mapTo(HashSet()) { it.id })
     }
+
+    fun withinWindow(max: Int): TimelineState {
+        if (items.size <= max || loadingMore) return this
+        val kept = trimOldest(items, max)
+        val shown = (kept + pending).mapTo(HashSet()) { it.id }
+        return copy(items = kept, cursor = null, endReached = false, softMuted = softMuted.filterKeys { it in shown })
+    }
+}
+
+fun TimelineState.mapNotes(transform: (List<Note>) -> List<Note>): TimelineState {
+    val nextItems = transform(items)
+    val nextPending = transform(pending)
+    return if (nextItems === items && nextPending === pending) this else copy(items = nextItems, pending = nextPending)
 }
 
 data class ThreadPerson(val pagingId: String, val user: NoteUser, val reaction: String? = null)

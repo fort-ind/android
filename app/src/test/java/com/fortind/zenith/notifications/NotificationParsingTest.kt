@@ -2,6 +2,7 @@ package com.fortind.zenith.notifications
 
 import java.time.Instant
 import org.json.JSONArray
+import com.fortind.zenith.timeline.Reactions
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,7 +22,7 @@ class NotificationParsingTest {
         .put("id", id)
         .put("text", text ?: JSONObject.NULL)
         .put("cw", cw ?: JSONObject.NULL)
-        .put("reactionEmojis", JSONObject().put("blobcat", "https://cdn.example/blobcat.png"))
+        .put("reactionEmojis", JSONObject().put("blobcat@remote.example", "https://cdn.example/blobcat.png").put("bad@remote.example", "javascript:1"))
 
     private fun base(type: String) = JSONObject()
         .put("id", "n1")
@@ -29,13 +30,14 @@ class NotificationParsingTest {
         .put("type", type)
 
     @Test
-    fun reactionWithCustomEmojiResolvesItsImage() {
-        val json = base("reaction").put("user", user()).put("note", note()).put("reaction", ":blobcat@.:")
+    fun aRemoteEmojiReactionCarriesItsImage() {
+        val json = base("reaction").put("user", user()).put("note", note()).put("reaction", ":blobcat@remote.example:")
 
         val parsed = parseNotification(json)!!
 
         assertEquals(NotificationType.Reaction, parsed.type)
-        assertEquals("https://cdn.example/blobcat.png", parsed.reactionEmojiUrl)
+        assertEquals(mapOf("blobcat@remote.example" to "https://cdn.example/blobcat.png"), parsed.reactionEmojis)
+        assertEquals("https://cdn.example/blobcat.png", Reactions.emojiUrl(parsed.reaction!!, parsed.reactionEmojis) { "local/$it" })
         assertEquals("note1", parsed.noteId)
         assertEquals("hello", parsed.notePreview)
         assertEquals("Alice", parsed.actor?.displayName)
@@ -43,13 +45,21 @@ class NotificationParsingTest {
     }
 
     @Test
-    fun unicodeReactionHasNoImage() {
+    fun aLocalEmojiReactionIsNamedPlainlyAndLoadedFromThisInstance() {
+        val sent = note().put("reactionEmojis", JSONObject())
+        val parsed = parseNotification(base("reaction").put("user", user()).put("note", sent).put("reaction", ":blobcat@.:"))!!
+
+        assertEquals("local/blobcat", Reactions.emojiUrl(parsed.reaction!!, parsed.reactionEmojis) { "local/$it" })
+        assertEquals(":blobcat: hello", parsed.systemBodyText("neutral"))
+    }
+
+    @Test
+    fun unicodeReactionIsKeptAsSent() {
         val json = base("reaction").put("user", user()).put("note", note()).put("reaction", "👍")
 
         val parsed = parseNotification(json)!!
 
         assertEquals("👍", parsed.reaction)
-        assertNull(parsed.reactionEmojiUrl)
     }
 
     @Test

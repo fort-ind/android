@@ -28,7 +28,7 @@ fun testNotification(
     noteId = "note-$id",
     notePreview = "text $id",
     reaction = null,
-    reactionEmojiUrl = null,
+    reactionEmojis = emptyMap(),
     title = null,
     body = null,
 )

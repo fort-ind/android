@@ -43,7 +43,7 @@ private val RoleColor = Regex("#[0-9a-fA-F]{6}")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PersonAboutContent(detail: UserDetail, environment: NoteEnvironment, modifier: Modifier = Modifier) {
-    val textEnvironment = remember(detail.user, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(detail.user)) }
+    val textEnvironment = remember(detail.user, environment.mfm) { environment.mfm.writtenBy(detail.user, environment.userEmoji(detail.user)) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (detail.bioMfm.isNotEmpty()) {
             SelectionContainer {

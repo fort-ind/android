@@ -193,7 +193,7 @@ private fun ProfileCardDetail(person: PersonState, myUserId: String?, signedIn: 
         return
     }
     if (detail.bioMfm.isNotEmpty()) {
-        val bioEnvironment = remember(detail.user, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(detail.user)) }
+        val bioEnvironment = remember(detail.user, environment.mfm) { environment.mfm.writtenBy(detail.user, environment.userEmoji(detail.user)) }
         Box(Modifier.heightIn(max = BioMaxHeight)) {
             MfmContent(detail.bioMfm, bioEnvironment, style = MaterialTheme.typography.bodyMedium, maxLines = 3)
         }

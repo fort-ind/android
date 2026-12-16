@@ -4,6 +4,7 @@ import com.fortind.zenith.auth.FortInstance
 import com.fortind.zenith.net.optStringOrNull
 import com.fortind.zenith.net.optWebUrlOrNull
 import com.fortind.zenith.net.parseTimestamp
+import com.fortind.zenith.net.webUrlMap
 import org.json.JSONArray
 import org.json.JSONObject
 import com.fortind.zenith.mfm.plainDisplayName
@@ -59,7 +60,7 @@ data class FortNotification(
     val noteId: String?,
     val notePreview: String?,
     val reaction: String?,
-    val reactionEmojiUrl: String?,
+    val reactionEmojis: Map<String, String>,
     val title: String?,
     val body: String?,
     val isDirect: Boolean = false,
@@ -91,7 +92,7 @@ fun parseNotification(json: JSONObject): FortNotification? {
         noteId = note?.optStringOrNull("id"),
         notePreview = note?.let { it.optStringOrNull("cw") ?: it.optStringOrNull("text") },
         reaction = reaction,
-        reactionEmojiUrl = if (reaction != null && note != null) customEmojiUrl(reaction, note) else null,
+        reactionEmojis = note?.optJSONObject("reactionEmojis")?.webUrlMap().orEmpty(),
         title = json.optStringOrNull("header"),
         body = json.optStringOrNull("body") ?: json.optStringOrNull("reason") ?: json.optStringOrNull("message"),
         isDirect = note?.optStringOrNull("visibility") == DIRECT_VISIBILITY,
@@ -109,10 +110,4 @@ private fun parseActor(json: JSONObject): NotificationActor? {
         name = json.optStringOrNull("name"),
         avatarUrl = json.optWebUrlOrNull("avatarUrl"),
     )
-}
-
-private fun customEmojiUrl(reaction: String, note: JSONObject): String? {
-    if (!reaction.startsWith(':') || !reaction.endsWith(':') || reaction.length < 3) return null
-    val key = reaction.substring(1, reaction.length - 1).removeSuffix("@.")
-    return note.optJSONObject("reactionEmojis")?.optStringOrNull(key)
 }

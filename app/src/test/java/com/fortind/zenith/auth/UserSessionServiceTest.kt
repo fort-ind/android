@@ -176,4 +176,28 @@ class UserSessionServiceTest {
 
         assertEquals(SessionState.SignedOut, session.state.value)
     }
+
+    @Test
+    fun aRefreshThatFinishesAfterSignOutDoesNotSignBackIn() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val real = FakeUserApi()
+        var gated = false
+        val ids = InMemoryAccountIdStore()
+        val session = UserSessionService(FakeTokenStore("token"), object : UserApi {
+            override suspend fun fetchCurrentUser(token: String): CurrentUser {
+                val user = real.fetchCurrentUser(token)
+                if (gated) gate.await()
+                return user
+            }
+        }, accountIds = ids)
+        session.restore()
+        gated = true
+        val refresh = launch { session.refreshUser() }
+        testScheduler.runCurrent()
+        session.signOut()
+        gate.complete(Unit)
+        refresh.join()
+        assertEquals("token=" + session.token() + " remembered=" + ids.read(), SessionState.SignedOut, session.state.value)
+    }
+
 }

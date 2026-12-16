@@ -327,4 +327,39 @@ class NotificationsViewModelTest {
         assertEquals(listOf("1"), ready.items.map { it.id })
         assertEquals("upgraded-token", f.api.fetchTokens.last())
     }
+
+    private suspend fun Fixture.missWhileAway(count: Int): NotificationsUiState.Ready {
+        api.items = listOf(testNotification("1", createdAt = 1_000L))
+        session.restore()
+        viewModel.awaitReady()
+        startListening()
+        stream.shared.emit(NotificationStreamEvent.Connected)
+        api.items = (count downTo 1).map { testNotification("$it", createdAt = it * 1_000L) }
+        stream.shared.emit(NotificationStreamEvent.Connected)
+        return viewModel.awaitReady { it.items.size > 1 }
+    }
+
+    @Test
+    fun moreThanAPageMissedLeavesNoGap() = runTest {
+        val f = fixture()
+
+        val ready = f.missWhileAway(80)
+
+        assertEquals((80 downTo 1).map { "$it" }, ready.items.map { it.id })
+    }
+
+    @Test
+    fun tooManyMissedStartsOverFromTheNewestAndCanPageToTheEnd() = runTest {
+        val f = fixture()
+
+        val ready = f.missWhileAway(300)
+
+        assertEquals((300 downTo 181).map { "$it" }, ready.items.map { it.id })
+        assertFalse(ready.endReached)
+        repeat(4) { page ->
+            f.viewModel.loadMore()
+            f.viewModel.awaitReady { !it.loadingMore && it.items.size == 120 + (page + 1) * 30 }
+        }
+        assertEquals((300 downTo 61).map { "$it" }, f.viewModel.awaitReady().items.map { it.id })
+    }
 }

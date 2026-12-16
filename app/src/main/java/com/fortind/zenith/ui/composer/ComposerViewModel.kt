@@ -205,6 +205,7 @@ data class ComposerUiState(
     val confirmedPrompts: Set<ComposerPrompt> = emptySet(),
     val drive: DrivePickerState? = null,
     val replacesScheduledId: String? = null,
+    val waitingReply: Note? = null,
 ) {
     val settingsLocked: Boolean get() = target is ComposerTarget.Edit
 
@@ -721,6 +722,29 @@ class ComposerViewModel(
         }
     }
 
+    fun openUnsentReply(note: Note) {
+        val target = ComposerTarget.Reply(note.id)
+        val current = _uiState.value
+        when {
+            current == null || current.posting -> open(target, note)
+            current.target == target && current.replacesScheduledId == null -> Unit
+            current.draftKey == null && hasUnsavedChanges() -> _uiState.update { it?.copy(waitingReply = note) }
+            else -> replaceWith(note, keepDraft = true)
+        }
+    }
+
+    fun discardForWaitingReply() {
+        val note = _uiState.value?.waitingReply ?: return
+        replaceWith(note, keepDraft = false)
+    }
+
+    fun dismissWaitingReply() = _uiState.update { it?.copy(waitingReply = null) }
+
+    private fun replaceWith(note: Note, keepDraft: Boolean) {
+        close(keepDraft)
+        open(ComposerTarget.Reply(note.id), note)
+    }
+
     fun openShare(shared: SharedContent) = open(ComposerTarget.Share, null, shared = shared)
 
     private suspend fun takeFailedReply(noteId: String): String? {
@@ -946,6 +970,7 @@ class ComposerViewModel(
             prompt = null,
             confirmedPrompts = emptySet(),
             drive = null,
+            waitingReply = null,
         )
     }
 
@@ -1262,7 +1287,7 @@ class ComposerViewModel(
         if (poll?.problem(clock()) != null) return null
         if (body.isBlank() && fileIds.isEmpty() && poll == null && !state.isQuote) return null
         if (body.length > state.textLimit) return null
-        if (warning != null && warning.length > state.cwLimit) return null
+        if (warning != null && (warning.isBlank() || warning.length > state.cwLimit)) return null
         val edited = state.contextNote?.takeIf { state.target is ComposerTarget.Edit }
         return NewNote(
             text = body.takeIf { it.isNotBlank() },

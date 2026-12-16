@@ -49,7 +49,7 @@ class SystemNotifierTest {
             noteId = noteId,
             notePreview = "secret words",
             reaction = null,
-            reactionEmojiUrl = null,
+            reactionEmojis = emptyMap(),
             title = null,
             body = null,
             isDirect = isDirect,

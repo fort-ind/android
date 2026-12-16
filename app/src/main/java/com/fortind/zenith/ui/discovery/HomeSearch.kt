@@ -424,7 +424,7 @@ internal fun PersonName(person: NoteUser, environment: NoteEnvironment?) {
         Text(person.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
         return
     }
-    val nameEnvironment = remember(person, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(person)) }
+    val nameEnvironment = remember(person, environment.mfm) { environment.mfm.writtenBy(person, environment.userEmoji(person)) }
     MfmContent(
         nodes = person.nameMfm.ifEmpty { listOf(MfmText(person.username)) },
         environment = nameEnvironment,

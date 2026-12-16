@@ -62,7 +62,9 @@ class FeedPlayback(context: Context) : ViewModel() {
             if (id == null || id != requestedId) forget()
         }
 
-        override fun onIsPlayingChanged(isPlaying: Boolean) = syncVideoPlaying()
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = syncVideoPlaying()
+
+        override fun onPlaybackStateChanged(playbackState: Int) = syncVideoPlaying()
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0) {
@@ -189,7 +191,9 @@ class FeedPlayback(context: Context) : ViewModel() {
     }
 
     private fun syncVideoPlaying() {
-        videoPlaying = current?.kind == MediaKind.Video && controller?.playWhenReady == true
+        val connected = controller
+        videoPlaying = current?.kind == MediaKind.Video && connected?.playWhenReady == true &&
+            connected.playbackState != Player.STATE_ENDED && connected.playbackState != Player.STATE_IDLE
     }
 
     private fun NoteFile.mediaItem(): MediaItem = MediaItem.Builder()

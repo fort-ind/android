@@ -204,4 +204,36 @@ class ModerationViewModelTest {
     private companion object {
         const val NOW = 1_000_000L
     }
+
+    @Test
+    fun openingTheListAgainShowsWhatChangedElsewhereWithoutALoadingScreen() = runTest {
+        val f = fixture()
+        f.api.pages[ModerationKind.Mute] = mutableListOf(
+            listOf(moderationEntry("2"), moderationEntry("1")),
+            listOf(moderationEntry("3"), moderationEntry("1")),
+        )
+        f.viewModel.opened(ModerationKind.Mute)
+        f.viewModel.awaitList(ModerationKind.Mute)
+
+        f.viewModel.opened(ModerationKind.Mute)
+
+        assertEquals(ListStatus.Ready, f.viewModel.uiState.value.list(ModerationKind.Mute).status)
+        awaitTrue { f.viewModel.uiState.value.list(ModerationKind.Mute).items.map { it.id } == listOf("3", "1") }
+    }
+
+    @Test
+    fun aFailedReopenKeepsTheRowsOnScreen() = runTest {
+        val f = fixture()
+        f.api.pages[ModerationKind.Mute] = mutableListOf(listOf(moderationEntry("1")))
+        f.viewModel.opened(ModerationKind.Mute)
+        f.viewModel.awaitList(ModerationKind.Mute)
+        f.api.failure = IOException("offline")
+
+        f.viewModel.opened(ModerationKind.Mute)
+        awaitTrue { f.api.calls.size == 2 }
+
+        val list = f.viewModel.uiState.value.list(ModerationKind.Mute)
+        assertEquals(ListStatus.Ready, list.status)
+        assertEquals(listOf("1"), list.items.map { it.id })
+    }
 }

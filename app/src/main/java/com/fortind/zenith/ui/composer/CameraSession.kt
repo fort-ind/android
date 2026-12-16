@@ -6,7 +6,6 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.core.SessionConfig
-import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.UseCase
 import androidx.camera.core.featuregroup.GroupableFeature
 import androidx.camera.extensions.ExtensionMode
@@ -34,8 +33,8 @@ import com.fortind.zenith.media.Stabilization
 import com.fortind.zenith.media.VideoOptions
 import com.fortind.zenith.media.VideoSupport
 
-internal class CameraUseCases(onSurfaceRequest: (SurfaceRequest) -> Unit) {
-    val preview: Preview = Preview.Builder().build().also { it.setSurfaceProvider(onSurfaceRequest) }
+internal class CameraUseCases {
+    val preview: Preview = Preview.Builder().build()
     val plainVideo: VideoCapture<Recorder> = VideoCapture.withOutput(
         Recorder.Builder()
             .setQualitySelector(

@@ -552,4 +552,20 @@ class PeopleViewModelTest {
         assertTrue(state.people.isEmpty())
         assertNull(state.myUserId)
     }
+
+    @Test
+    fun aRejectedPersonWhoAsksAgainCanBeAnswered() = runTest {
+        val f = fixture()
+        val key = FollowListKey("me", FollowListKind.Requests)
+        f.users.requests = listOf(UserListRow("r1", detail("u1")))
+        f.viewModel.loadList(key)
+        f.viewModel.uiState.first { it.list(key).rows.size == 1 }
+        f.viewModel.answerRequest("u1", accept = false)
+        f.viewModel.uiState.first { it.answers["u1"] == RequestAnswer.Rejected }
+        f.users.requests = listOf(UserListRow("r2", detail("u1")))
+        f.viewModel.loadList(key)
+        f.viewModel.uiState.first { it.list(key).rows.any { row -> row.pagingId == "r2" } }
+        assertNull(f.viewModel.uiState.value.answers["u1"])
+    }
+
 }

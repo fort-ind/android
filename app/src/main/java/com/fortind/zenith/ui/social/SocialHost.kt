@@ -388,7 +388,7 @@ fun SocialHost(
         val note = withTimeoutOrNull(REPLY_NOTE_WAIT_MS) {
             feedViewModel.uiState.map { state -> state.thread?.takeIf { it.noteId == noteId }?.note }.filterNotNull().first()
         }
-        if (note != null && feedViewModel.uiState.value.signedIn) composerViewModel.open(ComposerTarget.Reply(noteId), note)
+        if (note != null && feedViewModel.uiState.value.signedIn) composerViewModel.openUnsentReply(note)
         onRequestedReplyHandled()
     }
 

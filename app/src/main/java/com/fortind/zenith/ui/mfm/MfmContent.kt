@@ -54,6 +54,9 @@ import com.fortind.zenith.mfm.MfmNode
 import com.fortind.zenith.mfm.MfmQuote
 import com.fortind.zenith.mfm.MfmSearch
 import com.fortind.zenith.mfm.isBlock
+import com.fortind.zenith.mfm.mentionHost
+import com.fortind.zenith.timeline.Note
+import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.ui.horizontalScrollWithBar
 import java.net.URLEncoder
 
@@ -69,15 +72,24 @@ class MfmEnvironment(
     val hiddenTextLabel: String,
     val unixTimeLabel: (Long) -> String,
     val measurer: TextMeasurer,
+    val authorHost: String? = null,
+    val mentionHandles: List<String> = emptyList(),
 ) {
-    fun mentionUrl(mention: MfmMention): String = "https://${FortInstance.HOST}/${mention.acct}"
+    fun mentionUrl(mention: MfmMention): String = mentionUrl(mention, authorHost, mentionHandles)
 
     fun hashtagUrl(tag: String): String = "https://${FortInstance.HOST}/tags/${URLEncoder.encode(tag, "UTF-8")}"
 
     fun searchUrl(query: String): String = "https://${FortInstance.HOST}/search?q=${URLEncoder.encode(query, "UTF-8")}"
 
-    fun withEmoji(emojiUrl: (String) -> String) =
-        MfmEnvironment(emojiUrl, animate, linkStyles, codeBackground, subtleColor, accentColor, spoilerColor, spoilerTextColor, hiddenTextLabel, unixTimeLabel, measurer)
+    fun writtenIn(note: Note, emojiUrl: (String) -> String) = writtenBy(note.user, emojiUrl, note.mentionHandles)
+
+    fun writtenBy(author: NoteUser, emojiUrl: (String) -> String, mentionHandles: List<String> = emptyList()) =
+        MfmEnvironment(emojiUrl, animate, linkStyles, codeBackground, subtleColor, accentColor, spoilerColor, spoilerTextColor, hiddenTextLabel, unixTimeLabel, measurer, author.host, mentionHandles)
+}
+
+internal fun mentionUrl(mention: MfmMention, authorHost: String?, mentionHandles: List<String> = emptyList()): String {
+    val host = mentionHost(mention, authorHost, mentionHandles)
+    return "https://${FortInstance.HOST}/@${mention.username}" + if (host == null) "" else "@$host"
 }
 
 @Composable

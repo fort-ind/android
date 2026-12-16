@@ -117,6 +117,16 @@ class ComposeRulesTest {
     }
 
     @Test
+    fun aReplyUsesTheFullHandleOfAShortMention() {
+        val parent = testNote("p", user = testUser("u1", "alex", "wafrn.example")).copy(
+            textMfm = MfmParser.parse("@name.bsky.social @me hi"),
+            mentionHandles = listOf("@name.bsky.social@bsky.brid.gy", "@me"),
+        )
+
+        assertEquals("@alex@wafrn.example @name.bsky.social@bsky.brid.gy ", replyPrefix(parent, "me"))
+    }
+
+    @Test
     fun aMentionWithNoHostInALocalNoteStaysLocal() {
         val parent = testNote("p", user = testUser("u1", "alex")).copy(textMfm = MfmParser.parse("hi @sam"))
 

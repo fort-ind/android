@@ -236,7 +236,7 @@ private class FullParser(private val src: String, private val nestLimit: Int) {
             '\\' -> memoized(Kind.MathInline, pos, links) { mathInline(pos) }
             '$' -> if (nested) memoized(Kind.Fn, pos, links) { fn(pos, depth, links) } else null
             '@' -> if (links) memoized(Kind.Mention, pos, links) { mention(pos) } else null
-            '#' -> memoized(Kind.Hashtag, pos, links) { hashtag(pos) }
+            '#' -> if (links) memoized(Kind.Hashtag, pos, links) { hashtag(pos) } else null
             'h' -> if (links) memoized(Kind.Url, pos, links) { url(pos) } else null
             '[' -> if (links && nested) memoized(Kind.Link, pos, links) { link(pos, pos + 1, false, depth) } else null
             '?' -> if (links && nested && src.startsWith("?[", pos)) {
@@ -347,25 +347,28 @@ private class FullParser(private val src: String, private val nestLimit: Int) {
 
     private fun mention(pos: Int): Parsed? {
         if (src.charBefore(pos)?.isAsciiAlphanumeric() == true) return null
-        var end = pos + 1
-        while (end < src.length && (src[end].isAsciiAlphanumeric() || src[end] == '_' || src[end] == '-')) end++
-        var username = src.substring(pos + 1, end)
-        val trimmedUser = username.trimEnd('-')
-        end -= username.length - trimmedUser.length
-        username = trimmedUser
-        if (username.isEmpty() || username.startsWith('-')) return null
-        var host: String? = null
-        if (end < src.length && src[end] == '@') {
-            var hostEnd = end + 1
-            while (hostEnd < src.length && (src[hostEnd].isAsciiAlphanumeric() || src[hostEnd] in "_.-")) hostEnd++
-            val candidate = src.substring(end + 1, hostEnd).trimEnd('.', '-')
-            if (candidate.isNotEmpty() && !candidate.startsWith('.') && !candidate.startsWith('-')) {
-                host = candidate
-                end = end + 1 + candidate.length
-            }
+        val written = readHandlePart(pos + 1)
+        if (written.isEmpty()) return null
+        val writtenEnd = pos + 1 + written.length
+        val writtenHost = if (src.startsWith("@", writtenEnd)) readHandlePart(writtenEnd + 1) else ""
+        if (writtenHost.isEmpty()) {
+            val username = written.trimEnd('.', '-')
+            return if (username.isHandlePart()) Parsed(MfmMention(username, null), pos + 1 + username.length) else plain(pos, writtenEnd)
         }
-        return Parsed(MfmMention(username, host), end)
+        val host = writtenHost.trimEnd('.', '-')
+        if (!written.isHandlePart() || !host.isHandlePart()) return plain(pos, writtenEnd + 1 + writtenHost.length)
+        return Parsed(MfmMention(written, host), writtenEnd + 1 + host.length)
     }
+
+    private fun plain(start: Int, end: Int) = Parsed(MfmText(src.substring(start, end)), end)
+
+    private fun readHandlePart(start: Int): String {
+        var end = start
+        while (end < src.length && (src[end].isAsciiAlphanumeric() || src[end] in "_.-")) end++
+        return src.substring(start, end)
+    }
+
+    private fun String.isHandlePart(): Boolean = isNotEmpty() && first() !in ".-" && last() !in ".-"
 
     private fun hashtag(pos: Int): Parsed? {
         if (src.charBefore(pos)?.isAsciiAlphanumeric() == true) return null

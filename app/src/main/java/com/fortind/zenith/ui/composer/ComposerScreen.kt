@@ -216,7 +216,7 @@ private fun ComposerDialog(
         windowSizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
     var confirmClose by rememberSaveable { mutableStateOf(false) }
     var overlay by rememberSaveable { mutableStateOf("") }
-    val overlayOpen = confirmClose || overlay.isNotEmpty() || state.prompt != null || state.drive != null || inkState != null
+    val overlayOpen = confirmClose || state.waitingReply != null || overlay.isNotEmpty() || state.prompt != null || state.drive != null || inkState != null
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val context = LocalContext.current
@@ -230,6 +230,7 @@ private fun ComposerDialog(
     }
     val requestClose: () -> Unit = {
         when {
+            state.waitingReply != null -> viewModel.dismissWaitingReply()
             inkState != null -> ink.requestCancel()
             confirmClose -> confirmClose = false
             state.prompt != null -> viewModel.dismissPrompt()
@@ -399,19 +400,6 @@ private fun ComposerDialog(
                 }
             }
             Box(modifier = Modifier.fillMaxSize().overlayFocusHost(overlayFocus, overlayOpen)) {
-                DiscardPrompt(
-                    visible = confirmClose,
-                    draftable = draftable,
-                    onConfirm = {
-                        confirmClose = false
-                        if (draftable) viewModel.close(keepDraft = true)
-                    },
-                    onDiscard = {
-                        confirmClose = false
-                        viewModel.close(keepDraft = false)
-                    },
-                    onDismiss = { confirmClose = false },
-                )
                 VisibilitySheet(
                     visible = overlay == OVERLAY_VISIBILITY,
                     selected = state.visibility,
@@ -528,6 +516,32 @@ private fun ComposerDialog(
                     )
                 }
                 inkState?.let { InkOverlay(state = it, policy = inkPolicy, viewModel = ink) }
+                DiscardPrompt(
+                    visible = confirmClose,
+                    draftable = draftable,
+                    onConfirm = {
+                        confirmClose = false
+                        if (draftable) viewModel.close(keepDraft = true)
+                    },
+                    onDiscard = {
+                        confirmClose = false
+                        viewModel.close(keepDraft = false)
+                    },
+                    onDismiss = { confirmClose = false },
+                )
+                DiscardPrompt(
+                    visible = state.waitingReply != null,
+                    draftable = false,
+                    body = stringResource(R.string.composer_discard_for_reply_body),
+                    onConfirm = viewModel::dismissWaitingReply,
+                    onDiscard = {
+                        overlay = ""
+                        confirmClose = false
+                        ink.close()
+                        viewModel.discardForWaitingReply()
+                    },
+                    onDismiss = viewModel::dismissWaitingReply,
+                )
             }
         }
     }
@@ -590,6 +604,7 @@ private fun ComposerContent(
                 (state.cwEnabled && viewModel.cw.text.length > state.cwLimit)
         }
     }
+    val warningMissing by remember(viewModel, state.cwEnabled) { computedStateOf { state.cwEnabled && viewModel.cw.text.isBlank() } }
     LaunchedEffect(promptOpen) { if (!promptOpen) focusRequester.requestFocus() }
 
     Scaffold(
@@ -609,7 +624,7 @@ private fun ComposerContent(
                 actions = {
                     val postLabel = stringResource(if (state.target is ComposerTarget.Edit) R.string.composer_save_edit else R.string.composer_post)
                     val canPost = (hasText || state.attachments.isNotEmpty() || state.pollEnabled || state.isQuote) &&
-                        pollProblem == null && state.attachmentsReady && !overLimit && !state.posting
+                        pollProblem == null && state.attachmentsReady && !overLimit && !warningMissing && !state.posting
                     if (state.schedulingOffered) {
                         PostSplitButton(
                             label = postLabel,
@@ -658,7 +673,7 @@ private fun ComposerContent(
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
-                    ContentWarningField(viewModel, onRemove = { viewModel.setCwEnabled(false) })
+                    ContentWarningField(viewModel, missing = warningMissing, onRemove = { viewModel.setCwEnabled(false) })
                 }
                 BodyField(viewModel, state, focusRequester)
                 if (state.pollEnabled) {
@@ -761,7 +776,7 @@ private fun BodyField(viewModel: ComposerViewModel, state: ComposerUiState, focu
 }
 
 @Composable
-private fun ContentWarningField(viewModel: ComposerViewModel, onRemove: () -> Unit) {
+private fun ContentWarningField(viewModel: ComposerViewModel, missing: Boolean, onRemove: () -> Unit) {
     val removeLabel = stringResource(R.string.composer_cw_remove)
     TextField(
         state = viewModel.cw,
@@ -769,6 +784,11 @@ private fun ContentWarningField(viewModel: ComposerViewModel, onRemove: () -> Un
         lineLimits = TextFieldLineLimits.SingleLine,
         label = { Text(stringResource(R.string.composer_cw_label)) },
         trailingIcon = { TooltipIconButton(label = removeLabel, icon = Icons.Default.Close, onClick = onRemove) },
+        supportingText = if (missing) {
+            { Text(stringResource(R.string.composer_cw_missing)) }
+        } else {
+            null
+        },
         shape = MaterialTheme.shapes.large,
         colors = TextFieldDefaults.colors(
             focusedIndicatorColor = Color.Transparent,
@@ -810,7 +830,7 @@ private fun EndedPollWarning() {
 
 @Composable
 private fun ContextCard(note: Note, environment: NoteEnvironment) {
-    val textEnvironment = remember(note.id, environment.mfm) { environment.mfm.withEmoji(environment.noteEmoji(note)) }
+    val textEnvironment = remember(note.id, note.mentionHandles, environment.mfm) { environment.mfm.writtenIn(note, environment.noteEmoji(note)) }
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,

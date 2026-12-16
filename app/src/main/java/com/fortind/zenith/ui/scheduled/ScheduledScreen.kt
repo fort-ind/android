@@ -71,7 +71,7 @@ import com.fortind.zenith.ui.feed.FeedLoading
 import com.fortind.zenith.ui.feed.TooltipIconButton
 import com.fortind.zenith.ui.mfm.MfmContent
 import com.fortind.zenith.ui.people.PageKeyTarget
-import com.fortind.zenith.ui.relativeTimeFromNow
+import com.fortind.zenith.ui.relativeTimeWithinAWeek
 import com.fortind.zenith.ui.rememberNow
 import com.fortind.zenith.ui.scrollbar
 import com.fortind.zenith.ui.settings.ReauthorizePrompt
@@ -95,7 +95,9 @@ fun ScheduledScreen(
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val gridState = rememberLazyGridState()
 
+    val idle = state.status == ScheduledStatus.Idle
     SideEffect(viewModel) { viewModel.refresh(quiet = true) }
+    SideEffect(viewModel, idle) { if (idle) viewModel.load() }
     LaunchedEffect(viewModel, ui.snackbar) {
         viewModel.events.collect { event ->
             val message = when (event) {
@@ -242,7 +244,7 @@ private fun ScheduledRow(item: ScheduledNote, now: Long, busy: Boolean, onEdit: 
     val environment = LocalNoteEnvironment.current
     val note = item.note
     val whenText = absoluteTime(item.scheduledAtMillis)
-    val textEnvironment = remember(note.id, environment.mfm) { environment.mfm.withEmoji(environment.noteEmoji(note)) }
+    val textEnvironment = remember(note.id, note.mentionHandles, environment.mfm) { environment.mfm.writtenIn(note, environment.noteEmoji(note)) }
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -253,11 +255,9 @@ private fun ScheduledRow(item: ScheduledNote, now: Long, busy: Boolean, onEdit: 
                 Icon(Icons.Default.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(whenText, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        relativeTimeFromNow(item.scheduledAtMillis, now),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    relativeTimeWithinAWeek(item.scheduledAtMillis, now)?.let { relative ->
+                        Text(relative, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Icon(
                     note.visibility.icon(),

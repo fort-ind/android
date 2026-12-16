@@ -276,22 +276,35 @@ class NotificationsViewModel(
     }
 
     private suspend fun catchUp(token: String) {
-        val filter = ready()?.filter ?: return
+        val before = ready() ?: return
+        val filter = before.filter
         try {
-            val page = api.fetch(token, filter.types, null, PAGE_SIZE)
-            _uiState.update { state ->
-                if (state is NotificationsUiState.Ready && state.filter == filter && !state.loading) {
-                    val known = state.items.mapTo(HashSet()) { it.id }
-                    val newer = page.filter { it.id !in known }
-                    state.copy(items = (newer + state.items).sortedByDescending { it.createdAtMillis })
-                } else {
-                    state
-                }
+            val known = before.items.mapTo(HashSet()) { it.id }
+            val missed = mutableListOf<FortNotification>()
+            var joined = false
+            for (attempt in 0 until if (known.isEmpty()) 1 else CATCH_UP_PAGES) {
+                val page = api.fetch(token, filter.types, missed.lastOrNull()?.id, PAGE_SIZE)
+                missed += page
+                joined = known.isNotEmpty() && (page.isEmpty() || page.any { it.id in known })
+                if (joined) break
+            }
+            val current = ready()
+            if (current != null && current.filter == filter && !current.loading && missed.isNotEmpty()) {
+                if (!joined) loadJob?.cancel()
+                _uiState.update { state -> if (state is NotificationsUiState.Ready) state.caughtUp(missed, joined) else state }
             }
         } catch (e: IOException) {
             handleFailure(e) {}
         }
         refreshUnreadCount(token)
+    }
+
+    private fun NotificationsUiState.Ready.caughtUp(missed: List<FortNotification>, joined: Boolean): NotificationsUiState.Ready {
+        val fetched = missed.mapTo(HashSet()) { it.id }
+        val newest = missed.maxOf { it.createdAtMillis }
+        val kept = items.filter { it.id !in fetched && (joined || it.createdAtMillis > newest) }
+        val merged = copy(items = (missed + kept).sortedByDescending { it.createdAtMillis })
+        return if (joined) merged else merged.copy(loadingMore = false, failed = false, endReached = false)
     }
 
     private fun onReceived(notification: FortNotification) {
@@ -350,6 +363,7 @@ class NotificationsViewModel(
 
     companion object {
         const val PAGE_SIZE = 30
+        const val CATCH_UP_PAGES = 4
 
         val Factory = viewModelFactory {
             initializer {

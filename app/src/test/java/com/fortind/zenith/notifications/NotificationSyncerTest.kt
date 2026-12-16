@@ -270,4 +270,15 @@ class NotificationSyncerTest {
         assertEquals(1, f.notifier.shown.size)
         assertTrue(f.notifier.lastActions.isEmpty())
     }
+
+    @Test
+    fun theFirstNotificationEverIsShown() = runTest {
+        val f = Fixture()
+        f.syncer.sync()
+        f.api.items = listOf(testNotification("1", createdAt = 1_000L))
+        f.api.unread = 1
+        f.syncer.sync()
+        assertEquals(listOf("1"), f.notifier.shown.map { it.id })
+    }
+
 }

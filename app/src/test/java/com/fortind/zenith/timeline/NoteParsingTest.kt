@@ -133,6 +133,14 @@ class NoteParsingTest {
     }
 
     @Test
+    fun mentionHandlesAreKeptAndMissingOnesSkipped() {
+        val handles = JSONObject().put("u2", "@name.bsky.social@bsky.brid.gy").put("u3", JSONObject.NULL)
+
+        assertEquals(listOf("@name.bsky.social@bsky.brid.gy"), parseNote(note().put("mentionHandles", handles))!!.mentionHandles)
+        assertEquals(emptyList<String>(), parseNote(note())!!.mentionHandles)
+    }
+
+    @Test
     fun nullStringsAreNotTreatedAsText() {
         val parsed = parseNote(note().put("text", JSONObject.NULL).put("myReaction", JSONObject.NULL))!!
 

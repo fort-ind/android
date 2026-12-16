@@ -536,6 +536,7 @@
     <string name="composer_cw_label">Content warning</string>
     <string name="composer_cw_toggle">Add a content warning</string>
     <string name="composer_cw_remove">Remove content warning</string>
+    <string name="composer_cw_missing">Write a warning, or remove it to post without one</string>
     <string name="composer_visibility">Who can see this</string>
     <string name="composer_visibility_public">Public</string>
     <string name="composer_visibility_public_body">everyone, everywhere</string>
@@ -561,6 +562,7 @@
     <string name="composer_over_limit_error">Over the character limit</string>
     <string name="composer_discard_title">Keep this draft?</string>
     <string name="composer_discard_edit_title">Discard your changes?</string>
+    <string name="composer_discard_for_reply_body">Discard them to open the reply that didn\'t send. If you keep editing, that reply stays saved for later.</string>
     <string name="composer_discard_body">You can pick up right where you left off. :p</string>
     <string name="composer_posted">Posted!</string>
     <string name="composer_send_failed">Couldn\'t send your post.</string>

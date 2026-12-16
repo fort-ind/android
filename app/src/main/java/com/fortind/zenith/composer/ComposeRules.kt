@@ -5,6 +5,7 @@ import com.fortind.zenith.auth.FortInstance
 import com.fortind.zenith.mfm.MfmContainer
 import com.fortind.zenith.mfm.MfmMention
 import com.fortind.zenith.mfm.MfmNode
+import com.fortind.zenith.mfm.mentionHost
 import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.timeline.Poll
 import com.fortind.zenith.timeline.PollBody
@@ -93,7 +94,7 @@ fun replyPrefix(parent: Note, myUsername: String?): String {
     val handles = LinkedHashSet<String>()
     if (!isMe(parent.user.username, parent.user.host)) handles += parent.user.handle
     mentionsIn(parent.textMfm).forEach { mention ->
-        val host = mention.host ?: parent.user.host
+        val host = mentionHost(mention, parent.user.host, parent.mentionHandles)
         if (!isMe(mention.username, host)) {
             handles += if (isLocal(host)) "@${mention.username}" else "@${mention.username}@$host"
         }

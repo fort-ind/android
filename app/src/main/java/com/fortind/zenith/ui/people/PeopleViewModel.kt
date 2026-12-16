@@ -331,9 +331,11 @@ class PeopleViewModel(
         updateList(key) {
             it.copy(status = if (current.rows.isEmpty()) UserListStatus.Loading else it.status, loadingMore = false, loadMoreFailed = false)
         }
+        val settled = if (key.kind == FollowListKind.Requests) settledAnswers() else emptySet()
         listJobs[key] = viewModelScope.launch {
             try {
                 val rows = page(key, untilId = null)
+                if (settled.isNotEmpty()) _uiState.update { it.copy(answers = it.answers - settled) }
                 updateList(key) {
                     UserListState(
                         rows = rows,
@@ -405,6 +407,9 @@ class PeopleViewModel(
             }
         }
     }
+
+    private fun settledAnswers(): Set<String> =
+        _uiState.value.answers.filterValues { it != RequestAnswer.Accepting && it != RequestAnswer.Rejecting }.keys
 
     fun answerRequest(userId: String, accept: Boolean) {
         val token = token ?: return signInRequired()

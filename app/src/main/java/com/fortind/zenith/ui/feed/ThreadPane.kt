@@ -167,8 +167,12 @@ private fun ThreadContent(
     val rows = remember(thread.replies, thread.branches) { thread.replyRows() }
     val lineColor = MaterialTheme.colorScheme.outlineVariant
     val focalIndex = thread.ancestors.size
+    var positioned by rememberSaveable(thread.noteId) { mutableStateOf(false) }
     SideEffect(thread.noteId, thread.loading) {
-        if (!thread.loading && focalIndex > 0) listState.requestScrollToItem(focalIndex)
+        if (!thread.loading && !positioned) {
+            positioned = true
+            if (focalIndex > 0) listState.requestScrollToItem(focalIndex)
+        }
     }
     val itemModifier = Modifier.widthIn(max = ThreadMaxWidth).fillMaxWidth()
     val reduceMotion = rememberReduceMotion()
@@ -337,7 +341,7 @@ private fun LazyListScope.threadPeople(
                     onClick = { callbacks.openProfile(person.user) },
                     leadingContent = { Avatar(name = person.user.displayName, url = person.user.avatarUrl, size = 40.dp) },
                     supportingContent = { Text(person.user.fullHandle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingContent = person.reaction?.let { reaction -> { ReactionGlyph(reaction, focal, environment, sizeDp = 24) } },
+                    trailingContent = person.reaction?.let { reaction -> { ReactionGlyph(reaction, focal.reactionEmojis, environment, sizeDp = 24) } },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = if (reduceMotion) itemModifier else itemModifier.animateItem(),
                 ) {

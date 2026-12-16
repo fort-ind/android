@@ -60,6 +60,7 @@ internal fun ModerationContent(viewModel: ModerationViewModel, settings: Account
     val list = kind?.let(state::list)
     val reduceMotion = rememberReduceMotion()
 
+    SideEffect(viewModel, kind) { if (kind != null) viewModel.opened(kind) }
     SideEffect(kind, list?.status) {
         if (kind != null && list?.status == ListStatus.Idle) viewModel.load(kind)
     }

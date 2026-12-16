@@ -40,7 +40,7 @@ class LockScreenHoldDeviceTest {
             noteId = FAKE_NOTE_ID,
             notePreview = "lock screen hold test",
             reaction = null,
-            reactionEmojiUrl = null,
+            reactionEmojis = emptyMap(),
             title = null,
             body = null,
             isDirect = false,

@@ -230,15 +230,16 @@ fun DiscardPrompt(
     onConfirm: () -> Unit,
     onDiscard: () -> Unit,
     onDismiss: () -> Unit,
+    body: String? = if (draftable) stringResource(R.string.composer_discard_body) else null,
 ) {
     val title = stringResource(if (draftable) R.string.composer_discard_title else R.string.composer_discard_edit_title)
     ModalOverlay(visible = visible, title = title, onDismiss = onDismiss) {
         val confirmFocus = remember { FocusRequester() }
         LaunchedEffect(Unit) { confirmFocus.requestFocus() }
         Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-        if (draftable) {
+        if (body != null) {
             Text(
-                stringResource(R.string.composer_discard_body),
+                body,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),

@@ -102,16 +102,25 @@ class UserSessionService(
     }
 
     suspend fun refreshUser(): Boolean {
-        val token = token() ?: return false.also { _state.value = SessionState.SignedOut }
-        return try {
-            _state.value = SessionState.SignedIn(userApi.fetchCurrentUser(token))
-            rememberAccount()
-            true
+        val token = token() ?: return false.also { _state.update { if (it == SessionState.Guest) it else SessionState.SignedOut } }
+        val user = try {
+            userApi.fetchCurrentUser(token)
         } catch (_: TokenRejectedException) {
-            signOut()
-            false
+            if (cachedToken == token) signOut()
+            return false
         } catch (_: IOException) {
-            false
+            return false
+        }
+        if (!adopt(user, token)) return false
+        rememberAccount()
+        return true
+    }
+
+    private fun adopt(user: CurrentUser, token: String): Boolean {
+        while (true) {
+            val current = _state.value
+            if (cachedToken != token || (current !is SessionState.SignedIn && current != SessionState.Restoring)) return false
+            if (_state.compareAndSet(current, SessionState.SignedIn(user))) return true
         }
     }
 

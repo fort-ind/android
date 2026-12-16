@@ -191,4 +191,32 @@ class MfmParserTest {
     fun aCodeBlockWithOneBlankLineIsEmpty() {
         assertEquals(listOf(MfmBlockCode("", "kt")), parse("```kt\n\n```"))
     }
+
+    @Test
+    fun aHashtagInsideALinkLabelIsPlainText() {
+        assertEquals(listOf(MfmLink(false, "https://example.com", listOf(text("#news")))), parse("[#news](https://example.com)"))
+    }
+
+    @Test
+    fun usernamesWithDotsAreWholeMentions() {
+        assertEquals(
+            listOf(MfmMention("katemarblez.bsky.social", "bsky.brid.gy"), text(" hi")),
+            parse("@katemarblez.bsky.social@bsky.brid.gy hi"),
+        )
+        assertEquals(listOf(MfmMention("a.b-c_d", null), text("!")), parse("@a.b-c_d!"))
+    }
+
+    @Test
+    fun punctuationAfterAMentionIsNotPartOfIt() {
+        assertEquals(listOf(text("hi "), MfmMention("alice", null), text(". bye")), parse("hi @alice. bye"))
+        assertEquals(listOf(MfmMention("alice", null), text("...")), parse("@alice..."))
+        assertEquals(listOf(MfmMention("alice", null), text("-")), parse("@alice-"))
+    }
+
+    @Test
+    fun malformedHandlesStayPlainText() {
+        listOf("@.alice", "@-alice", "@...", "@alice.@example.com", "@alice@.example.com", "@alice@...").forEach {
+            assertEquals(listOf(text(it)), parse(it))
+        }
+    }
 }

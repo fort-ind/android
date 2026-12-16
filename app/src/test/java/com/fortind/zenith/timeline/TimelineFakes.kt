@@ -131,8 +131,13 @@ class FakeNotesApi : NotesApi {
         return if (sinceId != null && untilId == null) bounded.takeLast(limit) else bounded.take(limit)
     }
 
-    override suspend fun show(token: String?, noteId: String): Note =
-        notes[noteId] ?: timelines.values.flatten().firstOrNull { it.id == noteId } ?: throw IOException("missing")
+    var showGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun show(token: String?, noteId: String): Note {
+        val answer = notes[noteId]
+        showGate?.await()
+        return answer ?: timelines.values.flatten().firstOrNull { it.id == noteId } ?: throw IOException("missing")
+    }
 
     override suspend fun conversation(token: String?, noteId: String, limit: Int): List<Note> = ancestors
 

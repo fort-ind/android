@@ -2069,4 +2069,52 @@ class ComposerViewModelTest {
         const val DEBOUNCE_MS = 100L
         const val SUGGESTION_WAIT_MS = 250L
     }
+
+    @Test
+    fun aBlankContentWarningIsNotSentAsNone() = runTest {
+        val f = fixture()
+        f.viewModel.open(ComposerTarget.NewPost, null)
+        f.viewModel.type("big spoiler")
+        f.viewModel.setCwEnabled(true)
+        f.viewModel.submit()
+        assertTrue("sent cw=[" + f.api.createCalls.firstOrNull()?.cw + "]", f.api.createCalls.isEmpty())
+    }
+
+    @Test
+    fun anUnsentReplyAsksBeforeReplacingAnEditedPost() = runTest {
+        val f = fixture()
+        f.viewModel.open(ComposerTarget.Edit("n1"), testNote("n1", user = testUser("me")))
+        f.viewModel.type("changed")
+
+        f.viewModel.openUnsentReply(parent("p1"))
+
+        assertEquals(ComposerTarget.Edit("n1"), f.viewModel.uiState.value?.target)
+        assertEquals("p1", f.viewModel.uiState.value?.waitingReply?.id)
+        f.viewModel.dismissWaitingReply()
+        assertNull(f.viewModel.uiState.value?.waitingReply)
+        assertEquals("changed", f.viewModel.text.text.toString())
+    }
+
+    @Test
+    fun discardingTheEditOpensTheUnsentReply() = runTest {
+        val f = fixture()
+        f.viewModel.open(ComposerTarget.Edit("n1"), testNote("n1", user = testUser("me")))
+        f.viewModel.type("changed")
+        f.viewModel.openUnsentReply(parent("p1"))
+
+        f.viewModel.discardForWaitingReply()
+
+        assertEquals(ComposerTarget.Reply("p1"), f.viewModel.uiState.value?.target)
+        assertNull(f.viewModel.uiState.value?.waitingReply)
+    }
+
+    @Test
+    fun anUnsentReplyReplacesAnUntouchedEditAtOnce() = runTest {
+        val f = fixture()
+        f.viewModel.open(ComposerTarget.Edit("n1"), testNote("n1", user = testUser("me")))
+
+        f.viewModel.openUnsentReply(parent("p1"))
+
+        assertEquals(ComposerTarget.Reply("p1"), f.viewModel.uiState.value?.target)
+    }
 }

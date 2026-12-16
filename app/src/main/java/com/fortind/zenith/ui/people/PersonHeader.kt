@@ -166,7 +166,7 @@ fun PersonHeader(
 
 @Composable
 fun PersonTitle(user: NoteUser, environment: NoteEnvironment) {
-    val nameEnvironment = remember(user, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(user)) }
+    val nameEnvironment = remember(user, environment.mfm) { environment.mfm.writtenBy(user, environment.userEmoji(user)) }
     MfmContent(
         nodes = user.nameMfm.ifEmpty { listOf(MfmText(user.username)) },
         environment = nameEnvironment,
@@ -177,7 +177,7 @@ fun PersonTitle(user: NoteUser, environment: NoteEnvironment) {
 
 @Composable
 private fun PersonName(user: NoteUser, environment: NoteEnvironment) {
-    val nameEnvironment = remember(user, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(user)) }
+    val nameEnvironment = remember(user, environment.mfm) { environment.mfm.writtenBy(user, environment.userEmoji(user)) }
     MfmContent(
         nodes = user.nameMfm.ifEmpty { listOf(MfmText(user.username)) },
         environment = nameEnvironment,

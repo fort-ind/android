@@ -489,6 +489,7 @@ class FeedViewModelTest {
 
         f.viewModel.awaitTimeline(TimelineKind.Home)
 
+        awaitTrue { f.saved.writes.isNotEmpty() }
         val write = f.saved.writes.single()
         assertEquals("me", write.accountId)
         assertEquals("raw[n3,n2,n1]", write.raw)
@@ -517,6 +518,7 @@ class FeedViewModelTest {
         f.session.restore()
 
         f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.size == 5 }
+        awaitTrue { f.saved.writes.isNotEmpty() }
         assertEquals(listOf("n5", "n4", "n3"), f.saved.writes.single().kept)
     }
 
@@ -2224,5 +2226,110 @@ class FeedViewModelTest {
         val afterReply = f.viewModel.uiState.first { it.list(replies).items.size == 2 }
         assertEquals(listOf("plain"), afterReply.list(notes).items.map { it.id })
         assertEquals(TimelineStatus.Idle, afterReply.list(unloaded).status)
+    }
+
+    @Test
+    fun aReactionInAThreadIsSentEvenWhenTheThreadClosesFirst() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val f = fixture(debounceMs = 600)
+        f.api.timelines[TimelineKind.Home] = page(1)
+        f.api.notes["n50"] = testNote("n50")
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.viewModel.openThread("n50")
+        f.viewModel.uiState.first { it.thread?.noteId == "n50" && !it.thread.loading }
+        f.viewModel.toggleReaction("n50", "👍")
+        advanceTimeBy(200)
+        f.viewModel.closeThread()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(listOf("n50" to "👍"), f.api.reactCalls.toList())
+    }
+
+    @Test
+    fun aChangedReactionInAClosedThreadIsSentAndNeverJustDeleted() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val f = fixture(debounceMs = 600)
+        f.api.timelines[TimelineKind.Home] = page(1)
+        f.api.notes["n50"] = testNote("n50", reactions = mapOf("❤" to 1), myReaction = "❤")
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.viewModel.openThread("n50")
+        f.viewModel.uiState.first { it.thread?.noteId == "n50" && !it.thread.loading }
+        f.viewModel.toggleReaction("n50", "👍")
+        advanceTimeBy(200)
+        f.viewModel.closeThread()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertTrue(f.api.unreactCalls.isEmpty())
+        assertEquals(listOf("n50" to "👍"), f.api.reactCalls.toList())
+    }
+
+    @Test
+    fun aReactionMadeWhileTheThreadLoadsStaysVisible() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val f = fixture(debounceMs = 600)
+        f.api.timelines[TimelineKind.Home] = page(1)
+        f.api.notes["n1"] = testNote("n1")
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        val gate = CompletableDeferred<Unit>()
+        f.api.showGate = gate
+        f.viewModel.openThread("n1")
+        runCurrent()
+        f.viewModel.toggleReaction("n1", "👍")
+        advanceTimeBy(200)
+        gate.complete(Unit)
+        advanceTimeBy(5_000)
+        runCurrent()
+        val thread = f.viewModel.uiState.value.thread!!
+        assertEquals("👍", thread.note?.myReaction)
+        assertEquals(listOf("n1" to "👍"), f.api.reactCalls.toList())
+    }
+
+    @Test
+    fun aRefreshBeforeTheSendDoesNotDropTheReaction() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val f = fixture(debounceMs = 600)
+        f.api.timelines[TimelineKind.Following] = page(1)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.viewModel.select(TimelineKind.Following)
+        f.viewModel.awaitTimeline(TimelineKind.Following)
+        f.viewModel.toggleReaction("n1", "👍")
+        advanceTimeBy(200)
+        f.viewModel.refresh()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(listOf("n1" to "👍"), f.api.reactCalls.toList())
+        assertEquals(listOf("👍"), f.viewModel.uiState.value.current.items.map { it.myReaction })
+    }
+
+    @Test
+    fun aFailedFreshPageLeavesNoGapAboveTheSavedOne() = runTest {
+        val f = prefetchFixture()
+        f.api.failures[TimelineKind.Home] = IOException("offline")
+        f.openWithSavedPage(saved = page(3, 2, 1), fresh = page(11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1))
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.startStreaming()
+        f.stream.events.emit(TimelineStreamEvent.Connected)
+        f.session.restore()
+        f.viewModel.uiState.first { it.myUserId != null }
+        repeat(50) { yield() }
+        f.api.failures.clear()
+        f.api.timelines[TimelineKind.Home] = page(12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1)
+        f.stream.events.emit(TimelineStreamEvent.Posted(testNote("n12")))
+        f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.first().id == "n12" }
+        f.viewModel.refresh()
+        f.viewModel.awaitTimeline(TimelineKind.Home) { !it.refreshing }
+        repeat(50) { yield() }
+        assertEquals((12 downTo 1).map { "n$it" }, f.viewModel.homeIds())
+    }
+
+    @Test
+    fun theTimelineStaysBoundedWhileSittingAtTheTop() = runTest {
+        val f = fixture()
+        f.api.timelines[TimelineKind.Home] = page(1)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.startStreaming()
+        (2..1000).forEach { f.stream.events.emit(TimelineStreamEvent.Posted(testNote("n$it"))) }
+        f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.first().id == "n1000" }
+        assertTrue(f.viewModel.homeIds().size <= 150)
     }
 }

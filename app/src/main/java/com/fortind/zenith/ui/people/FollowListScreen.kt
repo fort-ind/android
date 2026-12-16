@@ -303,7 +303,7 @@ private fun UserRow(
     onOpen: () -> Unit,
 ) {
     var menuOffset by remember { mutableStateOf<DpOffset?>(null) }
-    val nameEnvironment = remember(detail.user, environment.mfm) { environment.mfm.withEmoji(environment.userEmoji(detail.user)) }
+    val nameEnvironment = remember(detail.user, environment.mfm) { environment.mfm.writtenBy(detail.user, environment.userEmoji(detail.user)) }
     Box {
         SegmentedListItem(
             onClick = onOpen,

@@ -2,6 +2,7 @@ package com.fortind.zenith.notifications
 
 import android.content.res.Resources
 import com.fortind.zenith.R
+import com.fortind.zenith.timeline.Reactions
 
 fun FortNotification.titleText(resources: Resources): String {
     val name = actor?.displayName ?: resources.getString(R.string.notifications_someone)
@@ -37,7 +38,7 @@ fun FortNotification.bodyText(): String? = bodyWith(previewText())
 fun FortNotification.systemBodyText(directBody: String): String? = bodyWith(if (isDirect) directBody else previewText())
 
 private fun FortNotification.bodyWith(preview: String?): String? {
-    val emoji = reaction?.takeIf { type == NotificationType.Reaction }
+    val emoji = reaction?.takeIf { type == NotificationType.Reaction }?.let(Reactions::shortText)
     return when {
         emoji != null && preview != null -> "$emoji $preview"
         emoji != null -> emoji

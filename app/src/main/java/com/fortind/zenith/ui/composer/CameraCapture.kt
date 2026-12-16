@@ -24,11 +24,8 @@ import androidx.camera.core.TorchState
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
-import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Recorder
-import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
-import androidx.camera.video.VideoRecordEvent
 import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -57,6 +54,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -111,7 +109,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -141,6 +138,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -194,11 +192,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fortind.zenith.window.RearDisplayState
 import com.fortind.zenith.ZenithApplication
 
 @Composable
-fun CameraCaptureOverlay(
+internal fun CameraCaptureOverlay(
     videoSizeLimitBytes: Long,
     captureMode: CaptureMode,
     onCaptureModeChange: (CaptureMode) -> Unit,
@@ -208,6 +207,7 @@ fun CameraCaptureOverlay(
     onSettingsOpenChange: (Boolean) -> Unit,
     onCaptured: (LocalMedia) -> Unit,
     onClose: () -> Unit,
+    recorder: CameraRecorder = viewModel(factory = CameraRecorder.Factory),
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -219,7 +219,7 @@ fun CameraCaptureOverlay(
     val density = LocalDensity.current
     val inputModes = LocalInputModeManager.current
     var surfaceRequest by remember { mutableStateOf<SurfaceRequest?>(null) }
-    val useCases = remember { CameraUseCases { request -> surfaceRequest = request } }
+    val useCases = remember(recorder) { recorder.attach { request -> surfaceRequest = request } }
     var cameraIndex by rememberSaveable { mutableIntStateOf(0) }
     var cameraMenu by remember { mutableStateOf(false) }
     var videoMode by rememberSaveable { mutableStateOf(false) }
@@ -231,9 +231,8 @@ fun CameraCaptureOverlay(
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var extensionsManager by remember { mutableStateOf<ExtensionsManager?>(null) }
     var cameras by remember { mutableStateOf(emptyList<CameraOption>()) }
-    var recording by remember { mutableStateOf<Recording?>(null) }
-    var recordedMillis by remember { mutableLongStateOf(0L) }
-    var paused by remember { mutableStateOf(false) }
+    val recording = recorder.recording
+    val paused = recorder.paused
     var muted by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf<Int?>(null) }
     var notice by remember { mutableStateOf<Int?>(null) }
@@ -257,6 +256,7 @@ fun CameraCaptureOverlay(
     var nightHint by remember { mutableStateOf(false) }
     var rootTop by remember { mutableFloatStateOf(0f) }
     var rootHeight by remember { mutableIntStateOf(0) }
+    var shutterColumnWidth by remember { mutableIntStateOf(0) }
     val scratch = remember { CameraScratch() }
     val activity = LocalActivity.current
     val rearDisplay = remember(context) { (context.applicationContext as ZenithApplication).container.rearDisplay }
@@ -314,9 +314,11 @@ fun CameraCaptureOverlay(
                 activeMode = CaptureMode.Off
                 featureSession = false
                 val result = if (videoMode) {
-                    val support = videoSupports.getOrPut(index) { queryVideoSupport(provider, selector, useCases) }
+                    val continuing = recorder.continuingSetup
+                    val support = continuing?.support ?: videoSupports.getOrPut(index) { queryVideoSupport(provider, selector, useCases) }
                     videoSupport = support
-                    val wanted = if (index in brokenVideo) VideoOptions() else videoOptions.effectiveFor(support)
+                    val wanted = continuing?.options ?: if (index in brokenVideo) VideoOptions() else videoOptions.effectiveFor(support)
+                    scratch.videoSetup = VideoSetup(wanted, support)
                     bindVideo(provider, lifecycleOwner, selector, useCases, wanted, support)
                 } else {
                     bindPhoto(provider, lifecycleOwner, selector, useCases.preview, mode, extensions)
@@ -328,6 +330,10 @@ fun CameraCaptureOverlay(
                         videoCapture = result.videoCapture
                         activeMode = result.mode
                         featureSession = result.videoCapture === useCases.featureVideo
+                        recorder.continuingView?.let { view ->
+                            result.camera.cameraControl.setZoomRatio(view.zoomRatio)
+                            if (view.torchOn) result.camera.cameraControl.enableTorch(true)
+                        }
                     }
                     BindResult.ModeFailed -> {
                         camera = null
@@ -338,10 +344,12 @@ fun CameraCaptureOverlay(
                         camera = null
                         brokenVideo = brokenVideo + index
                         notice = R.string.camera_video_options_failed
+                        recorder.stop()
                     }
                     BindResult.Failed -> {
                         camera = null
                         message = R.string.camera_failed
+                        recorder.stop()
                     }
                 }
             }
@@ -467,7 +475,7 @@ fun CameraCaptureOverlay(
     DisposableEffect(Unit) {
         onDispose {
             closed.set(true)
-            recording?.stop()
+            recorder.detach(recreating = activity?.isChangingConfigurations == true)
             unbindIfReady(context)
         }
     }
@@ -510,52 +518,29 @@ fun CameraCaptureOverlay(
             },
         )
     }
+    val deliver by rememberUpdatedState(onCaptured)
+    LaunchedEffect(recorder) {
+        recorder.results.collect { result ->
+            when (result) {
+                is RecordingResult.Saved -> deliver(result.toMedia())
+                RecordingResult.Failed -> notice = R.string.camera_failed
+            }
+        }
+    }
     val toggleRecording: () -> Unit = toggleRecording@{
-        val active = recording
-        if (active != null) {
-            active.stop()
+        if (recorder.recording != null) {
+            recorder.stop()
             return@toggleRecording
         }
-        val output = videoCapture?.output ?: return@toggleRecording
-        val file = captureFile(context, "VID", "mp4")
-        val options = FileOutputOptions.Builder(file).setFileSizeLimit(videoSizeLimitBytes).build()
-        var pending = output.prepareRecording(context, options)
-        if (audioGranted) {
-            pending = try {
-                pending.withAudioEnabled(muted)
-            } catch (_: SecurityException) {
-                pending
-            }
-        }
-        recordedMillis = 0L
-        paused = false
-        recording = pending.start(mainExecutor) { event ->
-            when (event) {
-                is VideoRecordEvent.Status -> recordedMillis = event.recordingStats.recordedDurationNanos / NANOS_PER_MILLI
-                is VideoRecordEvent.Pause -> paused = true
-                is VideoRecordEvent.Resume -> paused = false
-                is VideoRecordEvent.Finalize -> {
-                    recording = null
-                    paused = false
-                    val limitReached = event.error == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED
-                    if (closed.get()) {
-                        file.delete()
-                    } else if (!event.hasError() || limitReached) {
-                        onCaptured(LocalMedia(Uri.fromFile(file).toString(), file.name, "video/mp4", file.length()))
-                    } else {
-                        file.delete()
-                        message = R.string.camera_failed
-                    }
-                }
-                else -> Unit
-            }
-        }
+        val capture = videoCapture ?: return@toggleRecording
+        val setup = scratch.videoSetup ?: return@toggleRecording
+        recorder.start(context, capture, setup, videoSizeLimitBytes, withAudio = audioGranted, muted = muted)
     }
     val fire: () -> Unit = { if (videoMode) toggleRecording() else takePhoto() }
     val shutter: () -> Unit = {
         when {
             countdown != null -> countdown = null
-            recording != null -> toggleRecording()
+            recorder.recording != null -> toggleRecording()
             capturing -> Unit
             timer != CaptureTimer.Off -> countdown = timer.seconds
             else -> fire()
@@ -573,16 +558,12 @@ fun CameraCaptureOverlay(
     }
     val toggleMute: () -> Unit = {
         muted = !muted
-        try {
-            recording?.mute(muted)
-        } catch (_: IllegalStateException) {
-        }
+        recorder.mute(muted)
     }
-    val togglePause: () -> Unit = {
-        val active = recording
-        if (paused) active?.resume() else active?.pause()
-    }
+    val togglePause: () -> Unit = recorder::togglePause
     val currentZoom: () -> Float = { camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: zoomRatio }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { recorder.keepView(currentZoom(), torchOn) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) recorder.stop() }
     val stepZoom: (Float) -> Unit = { target ->
         scratch.zoomJob?.cancel()
         camera?.cameraControl?.setZoomRatio(target.coerceIn(minZoom, maxZoom))
@@ -711,9 +692,8 @@ fun CameraCaptureOverlay(
                 tint = Color.White,
             )
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                val active = recording
                 when {
-                    active != null -> RecordingBadge(recordedMillis, paused)
+                    recording != null -> RecordingBadge(recorder.recordedMillis, paused)
                     timer != CaptureTimer.Off -> TimerBadge(timer)
                 }
             }
@@ -1002,33 +982,43 @@ fun CameraCaptureOverlay(
             }
         } else {
             viewfinder(Modifier.fillMaxSize(), ContentScale.Crop)
-            topBar(Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(8.dp))
-            centerOverlays()
             if (landscape) {
-                if (showModes) {
-                    modeChips(true, Modifier.align(Alignment.CenterStart).safeDrawingPadding().padding(24.dp))
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
-                ) { framingControls() }
-                BoxWithConstraints(modifier = Modifier.align(Alignment.CenterEnd).safeDrawingPadding()) {
-                    val minHeight = maxHeight
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .heightIn(min = minHeight)
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
-                    ) {
-                        statusNotices()
-                        modeToggle()
-                        shutterCluster(true)
+                Row(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        topBar(Modifier.fillMaxWidth().padding(8.dp))
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            if (showModes) modeChips(true, Modifier.align(Alignment.CenterStart).padding(horizontal = 24.dp, vertical = 8.dp))
+                            if (!settingsOpen) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                                ) {
+                                    framingControls()
+                                    statusNotices()
+                                }
+                            }
+                        }
+                    }
+                    BoxWithConstraints(modifier = Modifier.onSizeChanged { shutterColumnWidth = it.width }) {
+                        val minHeight = maxHeight
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(min = minHeight)
+                                .padding(horizontal = 24.dp, vertical = 8.dp),
+                        ) {
+                            modeToggle()
+                            shutterCluster(true)
+                        }
                     }
                 }
+                centerOverlays()
             } else {
+                topBar(Modifier.align(Alignment.TopCenter).fillMaxWidth().safeDrawingPadding().padding(8.dp))
+                centerOverlays()
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1041,8 +1031,9 @@ fun CameraCaptureOverlay(
                     shutterCluster(false)
                 }
             }
+            val besideShutter = if (landscape) with(density) { shutterColumnWidth.toDp() } else 16.dp
             settingsLayer(
-                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 64.dp, start = 16.dp, end = 16.dp, bottom = 16.dp),
+                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 64.dp, start = 16.dp, end = besideShutter, bottom = 16.dp),
             )
         }
     }
@@ -1210,13 +1201,12 @@ private fun formatElapsed(millis: Long): String {
 private fun hasPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-private fun captureFile(context: Context, prefix: String, extension: String): File {
+internal fun captureFile(context: Context, prefix: String, extension: String): File {
     val directory = File(context.cacheDir, "captures").also { it.mkdirs() }
     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
     return File(directory, "${prefix}_$stamp.$extension")
 }
 
-private const val NANOS_PER_MILLI = 1_000_000L
 private const val MILLIS_PER_SECOND = 1000L
 private const val SECONDS_PER_MINUTE = 60L
 private const val NOTICE_MILLIS = 4000L
@@ -1298,4 +1288,5 @@ private class CameraScratch {
     var focusSerial = 0
     var zoomJob: Job? = null
     var panelWasOpen = false
+    var videoSetup: VideoSetup? = null
 }

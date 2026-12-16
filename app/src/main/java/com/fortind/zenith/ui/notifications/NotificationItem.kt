@@ -57,10 +57,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.fortind.zenith.R
 import com.fortind.zenith.notifications.FortNotification
 import com.fortind.zenith.notifications.NotificationType
@@ -70,9 +70,13 @@ import com.fortind.zenith.ui.Avatar
 import com.fortind.zenith.ui.contextMenuTrigger
 import com.fortind.zenith.ui.feed.HostedPopup
 import com.fortind.zenith.ui.feed.PopupAnchor
+import com.fortind.zenith.ui.feed.ReactionGlyph
 import com.fortind.zenith.ui.feed.hostedPopupAnchor
 import com.fortind.zenith.ui.pointerHover
 import com.fortind.zenith.ui.relativeTime
+import com.fortind.zenith.ui.social.LocalNoteEnvironment
+
+private const val REACTION_SIZE_DP = 28
 
 class NotificationActions(
     val open: (FortNotification) -> Unit,
@@ -225,7 +229,7 @@ private fun NotificationDetails(
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (showsReaction) {
-            ReactionView(reaction = notification.reaction.orEmpty(), emojiUrl = notification.reactionEmojiUrl)
+            ReactionView(reaction = notification.reaction.orEmpty(), emojis = notification.reactionEmojis)
         }
         if (body != null) {
             Text(
@@ -247,15 +251,14 @@ private fun NotificationDetails(
 }
 
 @Composable
-private fun ReactionView(reaction: String, emojiUrl: String?) {
-    if (emojiUrl != null) {
-        AsyncImage(
-            model = emojiUrl,
-            contentDescription = Reactions.spokenName(reaction),
-            modifier = Modifier.height(28.dp),
-        )
-    } else {
+private fun ReactionView(reaction: String, emojis: Map<String, String>) {
+    if (!Reactions.isCustom(reaction)) {
         Text(text = reaction, style = MaterialTheme.typography.titleLarge)
+        return
+    }
+    val description = Reactions.spokenName(reaction)
+    Box(modifier = Modifier.clearAndSetSemantics { contentDescription = description }) {
+        ReactionGlyph(reaction, emojis, LocalNoteEnvironment.current, sizeDp = REACTION_SIZE_DP)
     }
 }
 
