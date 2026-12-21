@@ -12,6 +12,11 @@ class MissingPermissionException : IOException("The access token lacks a require
 
 object ApiErrorCodes {
     const val PERMISSION_DENIED = "PERMISSION_DENIED"
+    const val NO_SUCH_OBJECT = "NO_SUCH_OBJECT"
+    const val FEDERATION_NOT_ALLOWED = "FEDERATION_NOT_ALLOWED"
+    const val URI_INVALID = "URI_INVALID"
+    const val TOO_MANY_WEBHOOKS = "TOO_MANY_WEBHOOKS"
+    const val NO_SUCH_WEBHOOK = "NO_SUCH_WEBHOOK"
     const val LTL_DISABLED = "LTL_DISABLED"
     const val GTL_DISABLED = "GTL_DISABLED"
     const val ALREADY_REACTED = "ALREADY_REACTED"
@@ -24,7 +29,9 @@ object ApiErrorCodes {
     const val NO_SUCH_RENOTE_TARGET = "NO_SUCH_RENOTE_TARGET"
     const val YOU_HAVE_BEEN_BLOCKED = "YOU_HAVE_BEEN_BLOCKED"
     const val CONTAINS_TOO_MANY_MENTIONS = "CONTAINS_TOO_MANY_MENTIONS"
+    const val STL_DISABLED = "STL_DISABLED"
     const val CONTAINS_PROHIBITED_WORDS = "CONTAINS_PROHIBITED_WORDS"
+    const val QUOTE_DISABLED_FOR_USER = "QUOTE_DISABLED_FOR_USER"
     const val NO_SUCH_FILE = "NO_SUCH_FILE"
     const val NO_FREE_SPACE = "NO_FREE_SPACE"
     const val FILE_TOO_BIG = "FILE_TOO_BIG"

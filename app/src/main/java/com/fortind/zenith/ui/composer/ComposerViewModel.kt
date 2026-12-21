@@ -178,6 +178,7 @@ enum class ComposerFailure {
     ScheduleLimit,
     SchedulePast,
     ScheduleUnavailable,
+    QuotesDisabled,
 }
 
 data class ComposerUiState(
@@ -1386,6 +1387,7 @@ class ComposerViewModel(
             ApiErrorCodes.YOU_HAVE_BEEN_BLOCKED -> ComposerFailure.Blocked
             ApiErrorCodes.CONTAINS_TOO_MANY_MENTIONS -> ComposerFailure.TooManyMentions
             ApiErrorCodes.CONTAINS_PROHIBITED_WORDS -> ComposerFailure.ProhibitedWords
+            ApiErrorCodes.QUOTE_DISABLED_FOR_USER -> ComposerFailure.QuotesDisabled
             ApiErrorCodes.NO_SUCH_REPLY_TARGET, ApiErrorCodes.NO_SUCH_RENOTE_TARGET, ApiErrorCodes.NO_SUCH_NOTE -> ComposerFailure.TargetGone
             ApiErrorCodes.MAX_LENGTH, ApiErrorCodes.MAX_CW_LENGTH -> ComposerFailure.TooLong
             ApiErrorCodes.CANNOT_CREATE_ALREADY_EXPIRED_POLL -> ComposerFailure.PollAlreadyEnded

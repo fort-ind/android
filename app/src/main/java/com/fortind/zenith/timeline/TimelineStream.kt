@@ -34,9 +34,9 @@ sealed interface TimelineStreamEvent {
 }
 
 interface TimelineStream {
-    fun events(token: String?, kind: TimelineKind): Flow<TimelineStreamEvent>
+    fun events(token: String?, kind: TimelineKind, filter: TimelineFilter = TimelineFilter.Default): Flow<TimelineStreamEvent>
 
-    fun collectionEvents(token: String, collection: NoteCollection): Flow<TimelineStreamEvent>
+    fun collectionEvents(token: String, collection: NoteCollection, filter: TimelineFilter = TimelineFilter.Default): Flow<TimelineStreamEvent>
 
     fun updates(token: String?, captured: Flow<Set<String>>): Flow<NoteUpdate>
 }
@@ -63,18 +63,18 @@ fun parseNoteUpdate(noteId: String, type: String, body: JSONObject?): NoteUpdate
 }
 
 class StreamingTimelineStream(private val streaming: MisskeyStreaming) : TimelineStream {
-    override fun events(token: String?, kind: TimelineKind): Flow<TimelineStreamEvent> {
-        val params = JSONObject().put("withRenotes", true)
-        if (kind.supportsReplies) params.put("withReplies", false)
+    override fun events(token: String?, kind: TimelineKind, filter: TimelineFilter): Flow<TimelineStreamEvent> {
+        val params = JSONObject()
+        FilterScope.of(kind)?.takeIf { it != FilterScope.Following }?.let { filter.putChannelParams(params, it) }
         val channel = kind.channel ?: return emptyFlow()
         return streaming.connection(token).channel(channel, params)
             .mapNotNull(::parseTimelineEvent)
             .flowOn(Dispatchers.Default)
     }
 
-    override fun collectionEvents(token: String, collection: NoteCollection): Flow<TimelineStreamEvent> {
+    override fun collectionEvents(token: String, collection: NoteCollection, filter: TimelineFilter): Flow<TimelineStreamEvent> {
         val (channel, params) = when (collection.kind) {
-            CollectionKind.UserList -> "userList" to JSONObject().put("listId", collection.id).put("withRenotes", true).put("withFiles", false)
+            CollectionKind.UserList -> "userList" to JSONObject().put("listId", collection.id).also { filter.putChannelParams(it, FilterScope.List) }
             CollectionKind.Antenna -> "antenna" to JSONObject().put("antennaId", collection.id)
         }
         return streaming.connection(token).channel(channel, params)

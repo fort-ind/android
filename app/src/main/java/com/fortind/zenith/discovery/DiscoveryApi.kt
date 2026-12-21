@@ -12,6 +12,7 @@ import com.fortind.zenith.net.FortHttp
 import com.fortind.zenith.net.objects
 import com.fortind.zenith.net.optIntOrNull
 import com.fortind.zenith.net.optStringOrNull
+import com.fortind.zenith.net.parseTimestamp
 import com.fortind.zenith.net.translatingAuthErrors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +38,7 @@ data class Announcement(
     val textMfm: List<MfmNode>,
     val kind: AnnouncementKind,
     val isRead: Boolean,
+    val createdAtMillis: Long = 0L,
 )
 
 fun parseHashtag(json: JSONObject): Hashtag? {
@@ -63,6 +65,7 @@ fun parseAnnouncement(json: JSONObject): Announcement? {
             else -> AnnouncementKind.Info
         },
         isRead = json.optBoolean("isRead"),
+        createdAtMillis = json.optStringOrNull("createdAt")?.let(::parseTimestamp) ?: 0L,
     )
 }
 
@@ -80,6 +83,8 @@ interface DiscoveryApi {
     suspend fun announcements(token: String?): List<Announcement>
 
     suspend fun markAnnouncementRead(token: String, id: String)
+
+    suspend fun announcementPage(token: String?, active: Boolean, untilId: String?, limit: Int): List<Announcement>
 }
 
 class HttpDiscoveryApi(private val http: FortHttp) : DiscoveryApi {
@@ -97,6 +102,14 @@ class HttpDiscoveryApi(private val http: FortHttp) : DiscoveryApi {
     override suspend fun announcements(token: String?): List<Announcement> {
         val body = JSONObject().put("limit", ANNOUNCEMENT_LIMIT).put("isActive", true)
         token?.let { body.put("i", it) }
+        val array = http.postJsonArray("/api/announcements", body)
+        return withContext(Dispatchers.Default) { array.objects().mapNotNull(::parseAnnouncement) }
+    }
+
+    override suspend fun announcementPage(token: String?, active: Boolean, untilId: String?, limit: Int): List<Announcement> {
+        val body = JSONObject().put("limit", limit).put("isActive", active)
+        token?.let { body.put("i", it) }
+        untilId?.let { body.put("untilId", it) }
         val array = http.postJsonArray("/api/announcements", body)
         return withContext(Dispatchers.Default) { array.objects().mapNotNull(::parseAnnouncement) }
     }
@@ -151,10 +164,13 @@ sealed interface SearchIntent {
 
     data class Notes(val query: String) : SearchIntent
 
+    data class Link(val uri: String) : SearchIntent
+
     data object SignInNeeded : SearchIntent
 }
 
 private val TagQuery = Regex("#([^\\s#]{1,128})")
+private val LinkQuery = Regex("https://[^\\s/]+\\.[^\\s/]+(?:/\\S*)?", RegexOption.IGNORE_CASE)
 private val HandleQuery = Regex("@([A-Za-z0-9_.-]{1,128})(?:@([A-Za-z0-9.-]{1,253}))?")
 
 fun searchIntent(text: String, signedIn: Boolean): SearchIntent? {
@@ -164,5 +180,8 @@ fun searchIntent(text: String, signedIn: Boolean): SearchIntent? {
     HandleQuery.matchEntire(query)?.let { match ->
         return SearchIntent.Person(match.groupValues[1], match.groupValues[2].takeIf(String::isNotEmpty))
     }
+    if (LinkQuery.matches(query)) return if (signedIn) SearchIntent.Link(query) else SearchIntent.SignInNeeded
     return if (signedIn) SearchIntent.Notes(query) else SearchIntent.SignInNeeded
 }
+
+fun searchesPeople(intent: SearchIntent?): Boolean = intent is SearchIntent.Notes || intent == SearchIntent.SignInNeeded

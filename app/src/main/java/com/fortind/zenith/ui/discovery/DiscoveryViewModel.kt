@@ -39,6 +39,16 @@ data class DiscoveryUiState(
     val announcements: List<Announcement> = emptyList(),
     val suggestions: SearchSuggestions = SearchSuggestions(),
     val searchRequested: Boolean = false,
+    val archive: Map<Boolean, AnnouncementArchive> = emptyMap(),
+) {
+    fun archive(active: Boolean): AnnouncementArchive = archive[active] ?: AnnouncementArchive()
+}
+
+data class AnnouncementArchive(
+    val items: List<Announcement> = emptyList(),
+    val status: CollectionsStatus = CollectionsStatus.Idle,
+    val endReached: Boolean = false,
+    val loadingMore: Boolean = false,
 )
 
 class DiscoveryViewModel(
@@ -71,6 +81,7 @@ class DiscoveryViewModel(
             session.credentialsVersion.drop(1).collect {
                 announcementsReadAt = 0L
                 allAnnouncements = emptyList()
+                _uiState.update { it.copy(archive = emptyMap()) }
                 publishAnnouncements()
                 loadAnnouncements()
             }
@@ -152,6 +163,35 @@ class DiscoveryViewModel(
         }
     }
 
+    fun loadArchive(active: Boolean, more: Boolean = false) {
+        val current = _uiState.value.archive(active)
+        if (current.status == CollectionsStatus.Loading || current.loadingMore) return
+        if (more && (current.endReached || current.status != CollectionsStatus.Ready)) return
+        val cursor = if (more) current.items.lastOrNull()?.id else null
+        updateArchive(active) {
+            if (more) it.copy(loadingMore = true) else it.copy(status = if (it.items.isEmpty()) CollectionsStatus.Loading else it.status)
+        }
+        viewModelScope.launch {
+            try {
+                val page = api.announcementPage(session.token(), active, cursor, ARCHIVE_PAGE_SIZE)
+                updateArchive(active) {
+                    val items = if (more) it.items + page.filter { entry -> it.items.none { known -> known.id == entry.id } } else page
+                    AnnouncementArchive(items, CollectionsStatus.Ready, endReached = page.isEmpty(), loadingMore = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IOException) {
+                updateArchive(active) {
+                    it.copy(status = if (it.items.isEmpty()) CollectionsStatus.Failed else CollectionsStatus.Ready, loadingMore = false)
+                }
+            }
+        }
+    }
+
+    private fun updateArchive(active: Boolean, transform: (AnnouncementArchive) -> AnnouncementArchive) {
+        _uiState.update { it.copy(archive = it.archive + (active to transform(it.archive(active)))) }
+    }
+
     private fun publishAnnouncements() {
         _uiState.update { it.copy(announcements = unreadAnnouncements(allAnnouncements, dismissed)) }
     }
@@ -188,6 +228,7 @@ class DiscoveryViewModel(
     }
 
     companion object {
+        const val ARCHIVE_PAGE_SIZE = 20
         const val SUGGEST_DEBOUNCE_MS = 300L
         const val MIN_SUGGEST_LENGTH = 2
         const val TAG_SUGGESTIONS = 5

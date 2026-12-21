@@ -115,14 +115,23 @@ class FakeNotesApi : NotesApi {
     }
 
     var rawSnapshots = false
+    val filters = CopyOnWriteArrayList<Pair<TimelineKind, TimelineFilter>>()
 
-    override suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int): TimelineSnapshot {
-        val page = timeline(token, kind, untilId = null, sinceId = null, limit = limit)
+    override suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int, filter: TimelineFilter): TimelineSnapshot {
+        val page = timeline(token, kind, untilId = null, sinceId = null, limit = limit, filter = filter)
         return TimelineSnapshot(page, if (rawSnapshots) page.joinToString(",", "raw[", "]") { it.id } else null)
     }
 
-    override suspend fun timeline(token: String?, kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int): List<Note> {
+    override suspend fun timeline(
+        token: String?,
+        kind: TimelineKind,
+        untilId: String?,
+        sinceId: String?,
+        limit: Int,
+        filter: TimelineFilter,
+    ): List<Note> {
         calls += TimelineCall(token, kind, untilId, sinceId, limit)
+        filters += kind to filter
         if (untilId != null) olderPageGate?.await()
         failures[kind]?.let { throw it }
         val all = timelines[kind].orEmpty()
@@ -132,6 +141,10 @@ class FakeNotesApi : NotesApi {
     }
 
     var showGate: CompletableDeferred<Unit>? = null
+
+    var versions: Map<String, List<NoteVersion>> = emptyMap()
+
+    override suspend fun versions(token: String?, noteId: String): List<NoteVersion> = versions[noteId] ?: throw IOException("no versions")
 
     override suspend fun show(token: String?, noteId: String): Note {
         val answer = notes[noteId]
@@ -276,7 +289,14 @@ class FakeNotesApi : NotesApi {
     val tagCalls = CopyOnWriteArrayList<Pair<String?, String>>()
     var searchResults: List<Note> = emptyList()
 
-    override suspend fun collectionNotes(token: String, collection: NoteCollection, untilId: String?, sinceId: String?, limit: Int): List<Note> {
+    override suspend fun collectionNotes(
+        token: String,
+        collection: NoteCollection,
+        untilId: String?,
+        sinceId: String?,
+        limit: Int,
+        filter: TimelineFilter,
+    ): List<Note> {
         collectionCalls += collection
         val all = collectionPages[collection].orEmpty()
         val older = if (untilId == null) all else all.dropWhile { it.id != untilId }.drop(1)
@@ -295,6 +315,19 @@ class FakeNotesApi : NotesApi {
         return older.take(limit)
     }
 
+    val featured = ArrayList<Note>()
+    val reactions = ArrayList<UserReaction>()
+
+    override suspend fun featuredNotes(token: String?, userId: String, untilId: String?, limit: Int): List<Note> {
+        val older = if (untilId == null) featured else featured.dropWhile { it.id != untilId }.drop(1)
+        return older.take(limit)
+    }
+
+    override suspend fun userReactions(token: String?, userId: String, untilId: String?, limit: Int): List<UserReaction> {
+        val older = if (untilId == null) reactions else reactions.dropWhile { it.id != untilId }.drop(1)
+        return older.take(limit)
+    }
+
     override suspend fun userNotes(token: String?, userId: String, tab: UserNotesTab, untilId: String?, limit: Int): List<Note> {
         val all = userNotePages[userId to tab].orEmpty()
         val older = if (untilId == null) all else all.dropWhile { it.id != untilId }.drop(1)
@@ -308,15 +341,18 @@ class FakeTimelineStream : TimelineStream {
     val subscriptions = CopyOnWriteArrayList<Pair<String?, TimelineKind>>()
     val captured = MutableStateFlow<Set<String>>(emptySet())
 
-    override fun events(token: String?, kind: TimelineKind): Flow<TimelineStreamEvent> {
+    val streamFilters = CopyOnWriteArrayList<Pair<TimelineKind, TimelineFilter>>()
+
+    override fun events(token: String?, kind: TimelineKind, filter: TimelineFilter): Flow<TimelineStreamEvent> {
         subscriptions += token to kind
+        streamFilters += kind to filter
         return events
     }
 
     val collectionSubscriptions = CopyOnWriteArrayList<NoteCollection>()
     val collectionStream = MutableSharedFlow<TimelineStreamEvent>(extraBufferCapacity = 16)
 
-    override fun collectionEvents(token: String, collection: NoteCollection): Flow<TimelineStreamEvent> {
+    override fun collectionEvents(token: String, collection: NoteCollection, filter: TimelineFilter): Flow<TimelineStreamEvent> {
         collectionSubscriptions += collection
         return collectionStream
     }

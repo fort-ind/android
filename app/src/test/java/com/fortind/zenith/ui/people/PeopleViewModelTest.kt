@@ -13,6 +13,9 @@ import com.fortind.zenith.notifications.awaitTrue
 import com.fortind.zenith.people.FollowApi
 import com.fortind.zenith.people.FollowListKind
 import com.fortind.zenith.people.FollowState
+import com.fortind.zenith.people.LookupFailedException
+import com.fortind.zenith.people.LookupResult
+import com.fortind.zenith.people.UserAchievement
 import com.fortind.zenith.people.ListVisibility
 import com.fortind.zenith.people.RequestAnswerResult
 import com.fortind.zenith.people.UserDetail
@@ -86,6 +89,33 @@ private class FakeUsersApi : UsersApi {
         val older = if (untilId == null) requests else requests.dropWhile { it.pagingId != untilId }.drop(1)
         return older.take(limit)
     }
+
+    var sent: List<UserListRow> = emptyList()
+    var searchResults: List<UserDetail> = emptyList()
+    val searchOffsets = CopyOnWriteArrayList<Int>()
+    val lookups = HashMap<String, LookupResult>()
+    val memos = CopyOnWriteArrayList<Pair<String, String?>>()
+    @Volatile var memoFailure: IOException? = null
+
+    override suspend fun sentRequests(token: String, untilId: String?, limit: Int): List<UserListRow> {
+        val older = if (untilId == null) sent else sent.dropWhile { it.pagingId != untilId }.drop(1)
+        return older.take(limit)
+    }
+
+    override suspend fun search(token: String?, query: String, offset: Int, limit: Int): List<UserDetail> {
+        searchOffsets += offset
+        return searchResults.drop(offset).take(limit)
+    }
+
+    override suspend fun lookup(token: String, uri: String): LookupResult =
+        lookups[uri] ?: throw LookupFailedException(ApiErrorCodes.NO_SUCH_OBJECT)
+
+    override suspend fun updateMemo(token: String, userId: String, memo: String?) {
+        memos += userId to memo
+        memoFailure?.let { throw it }
+    }
+
+    override suspend fun achievements(token: String?, userId: String): List<UserAchievement> = emptyList()
 }
 
 private class FakeFollowApi : FollowApi {
@@ -103,6 +133,11 @@ private class FakeFollowApi : FollowApi {
         record(if (accept) "accept:$userId" else "reject:$userId")
         return answer
     }
+
+    override suspend fun updateFollow(token: String, userId: String, notifyOnPosts: Boolean?, withReplies: Boolean?) =
+        record("update:$userId:$notifyOnPosts:$withReplies")
+
+    override suspend fun removeFollower(token: String, userId: String) = record("remove:$userId")
 
     private fun record(call: String) {
         calls += call
@@ -408,6 +443,94 @@ class PeopleViewModelTest {
         f.users.requestsFailure = MissingPermissionException()
         f.viewModel.loadList(requests)
         f.viewModel.uiState.first { it.list(requests).status == UserListStatus.NeedsPermission }
+    }
+
+    @Test
+    fun peopleSearchPagesByOffset() = runTest {
+        val f = fixture(token = null)
+        f.users.searchResults = (1..25).map { detail("u$it") }
+        val key = FollowListKey("alice", FollowListKind.Search)
+
+        f.viewModel.loadList(key)
+        var list = f.viewModel.uiState.first { it.list(key).status == UserListStatus.Ready }.list(key)
+        assertEquals(PeopleViewModel.LIST_PAGE_SIZE, list.rows.size)
+
+        f.viewModel.loadMore(key)
+        list = f.viewModel.uiState.first { it.list(key).rows.size == 25 && !it.list(key).loadingMore }.list(key)
+        assertEquals(listOf(0, PeopleViewModel.LIST_PAGE_SIZE), f.users.searchOffsets.toList())
+        assertEquals("u21", list.rows[20].detail.id)
+
+        f.viewModel.loadMore(key)
+        f.viewModel.uiState.first { it.list(key).endReached }
+    }
+
+    @Test
+    fun sentRequestsNeedASignInAndShowAsPending() = runTest {
+        val guest = fixture(token = null)
+        guest.viewModel.loadList(FollowListKey("me", FollowListKind.Sent))
+        assertEquals(UserListStatus.Idle, guest.viewModel.uiState.value.list(FollowListKey("me", FollowListKind.Sent)).status)
+
+        val f = fixture()
+        f.users.sent = listOf(UserListRow("s1", detail("a", isLocked = true)))
+        val key = FollowListKey("me", FollowListKind.Sent)
+        f.viewModel.loadList(key)
+        val row = f.viewModel.uiState.first { it.list(key).status == UserListStatus.Ready }.list(key).rows.single()
+        assertEquals(FollowState.Requested, row.detail.followState(null))
+    }
+
+    @Test
+    fun removingAFollowerClearsTheirFollowAndRereads() = runTest {
+        val f = fixture()
+        f.loaded("a", detail("a").copy(isFollowed = true))
+        f.users.shown["a"] = detail("a")
+
+        f.viewModel.removeFollower("a")
+        assertEquals(PeopleEvent.FollowerRemoved, f.nextEvent())
+        assertEquals(listOf("remove:a"), f.follows.calls.toList())
+        assertFalse(f.viewModel.uiState.value.person("a").detail!!.isFollowed)
+    }
+
+    @Test
+    fun aMemoIsTrimmedSavedAndRevertedOnFailure() = runTest {
+        val f = fixture()
+        f.loaded("a", detail("a"))
+
+        f.viewModel.setMemo("a", "  met at the meetup  ")
+        assertEquals(PeopleEvent.MemoSaved, f.nextEvent())
+        assertEquals("a" to "met at the meetup", f.users.memos.single())
+        assertEquals("met at the meetup", f.viewModel.uiState.value.person("a").detail?.memo)
+
+        f.viewModel.setMemo("a", "met at the meetup")
+        assertEquals(1, f.users.memos.size)
+
+        f.users.memoFailure = IOException("offline")
+        f.viewModel.setMemo("a", "")
+        assertEquals(PeopleEvent.UpdateFailed, f.nextEvent())
+        f.viewModel.uiState.first { it.person("a").detail?.memo == null }
+        awaitTrue { f.users.showCalls.size >= 2 }
+    }
+
+    @Test
+    fun followOptionsOnlyApplyToSomeoneYouFollow() = runTest {
+        val f = fixture()
+        f.loaded("a", detail("a"))
+        f.viewModel.setFollowOptions("a", notifyOnPosts = true)
+        assertTrue(f.follows.calls.isEmpty())
+
+        f.loaded("b", detail("b", isFollowing = true))
+        f.viewModel.setFollowOptions("b", notifyOnPosts = true)
+        awaitTrue { f.follows.calls.isNotEmpty() }
+        assertEquals("update:b:true:null", f.follows.calls.single())
+        assertTrue(f.viewModel.uiState.value.person("b").detail!!.notifyOnPosts)
+    }
+
+    @Test
+    fun aLookedUpPersonIsStored() = runTest {
+        val f = fixture()
+        f.users.lookups["https://example.com/@a"] = LookupResult.Person(detail("remote"))
+        val result = f.viewModel.lookup("https://example.com/@a")
+        assertEquals("remote", (result as LookupResult.Person).detail.id)
+        assertEquals(PersonStatus.Ready, f.viewModel.uiState.value.person("remote").status)
     }
 
     @Test

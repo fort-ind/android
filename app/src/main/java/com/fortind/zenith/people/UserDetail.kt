@@ -6,6 +6,7 @@ import com.fortind.zenith.net.objects
 import com.fortind.zenith.net.optStringOrNull
 import com.fortind.zenith.net.optWebUrlOrNull
 import com.fortind.zenith.net.parseTimestamp
+import com.fortind.zenith.net.strings
 import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.timeline.parseNoteUser
@@ -34,6 +35,7 @@ data class UserField(
     val name: String,
     val nameMfm: List<MfmNode>,
     val valueMfm: List<MfmNode>,
+    val value: String = "",
 )
 
 data class UserDetail(
@@ -61,8 +63,15 @@ data class UserDetail(
     val isRenoteMuted: Boolean = false,
     val isBlocking: Boolean = false,
     val isBlocked: Boolean = false,
+    val memo: String? = null,
+    val notifyOnPosts: Boolean = false,
+    val followsWithReplies: Boolean = false,
+    val verifiedLinks: Set<String> = emptySet(),
+    val publicReactions: Boolean = false,
 ) {
     val id: String get() = user.id
+
+    fun isVerified(field: UserField): Boolean = field.value.isNotEmpty() && field.value.trim() in verifiedLinks
 
     fun showsFollowingCount(myUserId: String?): Boolean = id == myUserId || followingVisibility.admits(isFollowing)
 
@@ -102,6 +111,11 @@ fun parseUserDetail(json: JSONObject): UserDetail? {
         isRenoteMuted = json.optBoolean("isRenoteMuted"),
         isBlocking = json.optBoolean("isBlocking"),
         isBlocked = json.optBoolean("isBlocked"),
+        memo = json.optStringOrNull("memo")?.takeIf(String::isNotBlank),
+        notifyOnPosts = json.optStringOrNull("notify") == "normal",
+        followsWithReplies = json.optBoolean("withReplies"),
+        verifiedLinks = json.optJSONArray("verifiedLinks")?.strings().orEmpty().toSet(),
+        publicReactions = json.optBoolean("publicReactions"),
     )
 }
 
@@ -109,7 +123,7 @@ private fun parseField(json: JSONObject): UserField? {
     val name = json.optStringOrNull("name").orEmpty()
     val value = json.optStringOrNull("value").orEmpty()
     if (name.isEmpty() && value.isEmpty()) return null
-    return UserField(name, MfmParser.parseSimple(name), MfmParser.parse(value))
+    return UserField(name, MfmParser.parseSimple(name), MfmParser.parse(value), value)
 }
 
 private fun parseRole(json: JSONObject): UserRole? {

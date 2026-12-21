@@ -138,6 +138,16 @@ class DiscoveryViewModelsTest {
             read += id
             readFailure?.let { throw it }
         }
+
+        val archive = HashMap<Boolean, List<Announcement>>()
+        val archiveCalls = ArrayList<Pair<Boolean, String?>>()
+
+        override suspend fun announcementPage(token: String?, active: Boolean, untilId: String?, limit: Int): List<Announcement> {
+            archiveCalls += active to untilId
+            val all = archive[active].orEmpty()
+            val older = if (untilId == null) all else all.dropWhile { it.id != untilId }.drop(1)
+            return older.take(limit)
+        }
     }
 
     private fun session(): UserSessionService {
@@ -414,6 +424,26 @@ class DiscoveryViewModelsTest {
         awaitTrue { model.uiState.value.announcements.isEmpty() }
         awaitTrue { api.read == listOf("a") }
         assertEquals(listOf("a"), store.dismissed.first())
+    }
+
+    @Test
+    fun theArchiveKeepsCurrentAndPastApartAndPagesByTheLastId() = runTest {
+        val api = FakeDiscovery()
+        api.archive[true] = listOf(Announcement("c1", "Now", emptyList(), AnnouncementKind.Info, isRead = true))
+        api.archive[false] = (1..25).map { Announcement("p$it", "Old $it", emptyList(), AnnouncementKind.Info, isRead = true) }
+        val model = discovery(api)
+
+        model.loadArchive(active = true)
+        model.loadArchive(active = false)
+        awaitTrue { model.uiState.value.archive(true).status == CollectionsStatus.Ready && model.uiState.value.archive(false).status == CollectionsStatus.Ready }
+        assertEquals(listOf("c1"), model.uiState.value.archive(true).items.map { it.id })
+        assertEquals(DiscoveryViewModel.ARCHIVE_PAGE_SIZE, model.uiState.value.archive(false).items.size)
+
+        model.loadArchive(active = false, more = true)
+        awaitTrue { model.uiState.value.archive(false).items.size == 25 }
+        assertTrue(api.archiveCalls.contains(false to "p20"))
+        model.loadArchive(active = false, more = true)
+        awaitTrue { model.uiState.value.archive(false).endReached }
     }
 
     @Test

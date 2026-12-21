@@ -42,6 +42,17 @@ enum class MediaKind { Image, Video, Audio, Other }
 
 data class InstanceTicker(val name: String?, val iconUrl: String?, val themeColor: String?)
 
+enum class OnlineStatus(val apiName: String) {
+    Online("online"),
+    Active("active"),
+    Offline("offline"),
+    Unknown("unknown");
+
+    companion object {
+        fun fromApiName(name: String?): OnlineStatus = entries.firstOrNull { it.apiName == name } ?: Unknown
+    }
+}
+
 data class NoteUser(
     val id: String,
     val username: String,
@@ -54,6 +65,8 @@ data class NoteUser(
     val isBot: Boolean,
     val isCat: Boolean,
     val instance: InstanceTicker?,
+    val mandatoryCw: String? = null,
+    val onlineStatus: OnlineStatus = OnlineStatus.Unknown,
 ) {
     val displayName: String = plainDisplayName(name, username)
 
@@ -121,6 +134,7 @@ data class Note(
     val deleted: Boolean = false,
     val visibleUserIds: List<String> = emptyList(),
     val mentionHandles: List<String> = emptyList(),
+    val reactedWith: String? = null,
 ) {
     val isPureRenote: Boolean
         get() = renote != null && text == null && cw == null && files.isEmpty() && poll == null
@@ -141,6 +155,7 @@ fun parseNote(json: JSONObject, depth: Int = 0): Note? {
     val user = json.optJSONObject("user")?.let(::parseNoteUser) ?: return null
     val text = json.optStringOrNull("text")
     val cw = if (json.isNull("cw")) null else json.optString("cw")
+    val displayCw = mergeContentWarning(cw, user.mandatoryCw)
     val nested = depth < MAX_EMBED_DEPTH
     return Note(
         id = id,
@@ -150,7 +165,7 @@ fun parseNote(json: JSONObject, depth: Int = 0): Note? {
         text = text,
         textMfm = text?.let(MfmParser::parse).orEmpty(),
         cw = cw,
-        cwMfm = cw?.let(MfmParser::parse),
+        cwMfm = displayCw?.let(MfmParser::parse),
         visibility = Visibility.fromApiName(json.optStringOrNull("visibility")),
         localOnly = json.optBoolean("localOnly"),
         renote = if (nested) json.optJSONObject("renote")?.let { parseNote(it, depth + 1) } else null,
@@ -195,6 +210,8 @@ fun parseNoteUser(json: JSONObject): NoteUser? {
                 themeColor = it.optStringOrNull("themeColor"),
             )
         },
+        mandatoryCw = json.optStringOrNull("mandatoryCW")?.takeIf(String::isNotBlank),
+        onlineStatus = OnlineStatus.fromApiName(json.optStringOrNull("onlineStatus")),
     )
 }
 

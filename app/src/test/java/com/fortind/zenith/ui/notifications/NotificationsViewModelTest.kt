@@ -100,6 +100,36 @@ class NotificationsViewModelTest {
     }
 
     @Test
+    fun clearingEmptiesTheListAndTheCount() = runTest {
+        val f = fixture()
+        f.api.items = listOf(testNotification("2"), testNotification("1"))
+        f.api.unread = 2
+        f.session.restore()
+        f.viewModel.awaitReady { it.items.size == 2 }
+        f.viewModel.unreadCount.first { it == 2 }
+
+        f.viewModel.clearAll()
+
+        val cleared = f.viewModel.awaitReady { it.items.isEmpty() }
+        assertTrue(cleared.endReached)
+        assertEquals(0, f.viewModel.unreadCount.value)
+        assertEquals(listOf("token"), f.api.flushTokens)
+    }
+
+    @Test
+    fun aClearFromAnotherDeviceEmptiesTheList() = runTest {
+        val f = fixture()
+        f.api.items = listOf(testNotification("1"))
+        f.session.restore()
+        f.viewModel.awaitReady { it.items.size == 1 }
+        f.startListening()
+
+        f.stream.shared.emit(NotificationStreamEvent.Flushed)
+
+        f.viewModel.awaitReady { it.items.isEmpty() }
+    }
+
+    @Test
     fun guestsSeeTheGuestState() = runTest {
         val f = fixture(initialToken = null)
         f.session.restore()

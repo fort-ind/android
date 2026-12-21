@@ -79,6 +79,7 @@ import com.fortind.zenith.ui.absoluteTime
 import android.content.res.Resources
 import com.fortind.zenith.ui.feed.ConfirmBlockDialog
 import com.fortind.zenith.ui.feed.ConfirmDeleteDialog
+import com.fortind.zenith.ui.feed.EditHistoryDialog
 import com.fortind.zenith.ui.feed.DeceptiveLinkDialog
 import com.fortind.zenith.ui.mfm.DeceptiveLink
 import com.fortind.zenith.ui.mfm.LocalDeceptiveLinks
@@ -125,6 +126,9 @@ import com.fortind.zenith.ui.media.PictureInPictureVideo
 import com.fortind.zenith.ui.mfm.rememberMfmEnvironment
 import com.fortind.zenith.ui.people.ConfirmFollowChangeDialog
 import com.fortind.zenith.ui.people.ConfirmUnblockDialog
+import com.fortind.zenith.ui.people.ConfirmRemoveFollowerDialog
+import com.fortind.zenith.ui.people.MemoDialog
+import com.fortind.zenith.ui.people.AchievementsDialog
 import com.fortind.zenith.ui.people.FollowFailure
 import com.fortind.zenith.ui.people.ModerationAction
 import com.fortind.zenith.ui.people.PageKeys
@@ -214,6 +218,7 @@ fun SocialHost(
     var viewerNoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewerIndex by rememberSaveable { mutableIntStateOf(0) }
     var deleteTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var historyTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var redraftTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var muteTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var blockTarget by rememberSaveable { mutableStateOf<String?>(null) }
@@ -221,6 +226,9 @@ fun SocialHost(
     var personMuteTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var personBlockTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var personUnblockTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var removeFollowerTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var memoTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var achievementsTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var reportUserTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var reportNoteTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var addToListTarget by remember { mutableStateOf<NoteUser?>(null) }
@@ -266,6 +274,7 @@ fun SocialHost(
         feed.bookmarkChecks,
         feed.pinned,
         feed.threadMuted,
+        feed.canQuote,
         emojis,
         mfm,
         selectedNoteId,
@@ -291,6 +300,7 @@ fun SocialHost(
             playback = playback,
             motion = motion,
             reduceMotion = reduceMotion,
+            canQuote = feed.canQuote,
         )
     }
     val noteCallbacks = rememberNoteCallbacks(
@@ -320,6 +330,7 @@ fun SocialHost(
             if (!composerWindows.open(ComposerWindowTarget.Edit(note.id))) composerViewModel.open(ComposerTarget.Edit(note.id), note)
         },
         onDelete = { note -> deleteTarget = note.id },
+        onEditHistory = { note -> historyTarget = note.id },
         onRedraft = { note -> redraftTarget = note.id },
         onMuteAuthor = { note -> muteTarget = note.id },
         onBlockAuthor = { note -> blockTarget = note.id },
@@ -344,6 +355,9 @@ fun SocialHost(
         onUnblock = { detail -> personUnblockTarget = detail.id },
         onReport = { detail -> reportUserTarget = detail.id },
         onAddToList = { addToListTarget = it },
+        onRemoveFollower = { detail -> removeFollowerTarget = detail.id },
+        onEditMemo = { detail -> memoTarget = detail.id },
+        onAchievements = { detail -> achievementsTarget = detail.id },
     )
     val signedIn by rememberUpdatedState(feed.signedIn)
     val closeViewer = {
@@ -510,6 +524,19 @@ fun SocialHost(
             onDismiss = { deceptiveLink = null },
         )
     }
+    historyTarget?.let { id ->
+        val note = feed.findNote(id)
+        if (note == null) {
+            SideEffect(id) { historyTarget = null }
+        } else {
+            EditHistoryDialog(
+                note = note,
+                load = { feedViewModel.noteVersions(id) },
+                reduceMotion = reduceMotion,
+                onDismiss = { historyTarget = null },
+            )
+        }
+    }
     deleteTarget?.let { id ->
         ConfirmDeleteDialog(
             redraft = false,
@@ -628,6 +655,54 @@ fun SocialHost(
             )
         }
     }
+    removeFollowerTarget?.let { id ->
+        val detail = people.detailOf(id)
+        if (detail == null) {
+            removeFollowerTarget = null
+        } else {
+            ConfirmRemoveFollowerDialog(
+                person = detail.user,
+                environment = environment,
+                onConfirm = {
+                    removeFollowerTarget = null
+                    peopleViewModel.removeFollower(id)
+                },
+                onDismiss = { removeFollowerTarget = null },
+            )
+        }
+    }
+    achievementsTarget?.let { id ->
+        val detail = people.detailOf(id)
+        if (detail == null) {
+            achievementsTarget = null
+        } else {
+            AchievementsDialog(
+                person = detail.user,
+                environment = environment,
+                load = { peopleViewModel.achievements(id) },
+                reduceMotion = reduceMotion,
+                onDismiss = { achievementsTarget = null },
+                own = id == people.myUserId,
+            )
+        }
+    }
+    memoTarget?.let { id ->
+        val detail = people.detailOf(id)
+        if (detail == null) {
+            memoTarget = null
+        } else {
+            MemoDialog(
+                person = detail.user,
+                environment = environment,
+                initial = detail.memo.orEmpty(),
+                onSave = { text ->
+                    memoTarget = null
+                    peopleViewModel.setMemo(id, text)
+                },
+                onDismiss = { memoTarget = null },
+            )
+        }
+    }
     reportUserTarget?.let { id ->
         val detail = people.detailOf(id)
         if (detail == null) {
@@ -675,13 +750,15 @@ private fun rememberTimelineListStates(): Map<TimelineKind, LazyListState> {
     val home = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val following = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val local = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val social = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val global = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val lists = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-    return remember(home, following, local, global, lists) {
+    return remember(home, following, local, social, global, lists) {
         mapOf(
             TimelineKind.Home to home,
             TimelineKind.Following to following,
             TimelineKind.Local to local,
+            TimelineKind.Social to social,
             TimelineKind.Global to global,
             TimelineKind.Lists to lists,
         )
@@ -801,6 +878,9 @@ private fun PeopleEventsEffect(
                 }
                 PeopleEvent.ModerationFailed -> resources.getString(R.string.feed_moderation_failed)
                 PeopleEvent.Reported -> resources.getString(R.string.report_sent)
+                PeopleEvent.FollowerRemoved -> resources.getString(R.string.person_follower_removed)
+                PeopleEvent.UpdateFailed -> resources.getString(R.string.person_update_failed)
+                PeopleEvent.MemoSaved -> resources.getString(R.string.person_memo_saved)
                 is PeopleEvent.ReportFailed -> resources.getString(
                     when (event.failure) {
                         ReportFailure.Yourself -> R.string.report_failed_yourself
@@ -827,6 +907,9 @@ private fun rememberPeopleActions(
     onUnblock: (UserDetail) -> Unit,
     onReport: (UserDetail) -> Unit,
     onAddToList: (NoteUser) -> Unit,
+    onRemoveFollower: (UserDetail) -> Unit,
+    onEditMemo: (UserDetail) -> Unit,
+    onAchievements: (UserDetail) -> Unit,
 ): PeopleActions {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -839,6 +922,9 @@ private fun rememberPeopleActions(
     val unblock by rememberUpdatedState(onUnblock)
     val report by rememberUpdatedState(onReport)
     val addToList by rememberUpdatedState(onAddToList)
+    val removeFollower by rememberUpdatedState(onRemoveFollower)
+    val editMemo by rememberUpdatedState(onEditMemo)
+    val achievements by rememberUpdatedState(onAchievements)
     return remember(people, feed, browser, context, clipboard, haptics) {
         PeopleActions(
             toggleFollow = { detail ->
@@ -862,6 +948,10 @@ private fun rememberPeopleActions(
             },
             report = { report(it) },
             addToList = { addToList(it) },
+            followOptions = { detail, notify, replies -> people.setFollowOptions(detail.id, notify, replies) },
+            removeFollower = { removeFollower(it) },
+            editMemo = { editMemo(it) },
+            showAchievements = { achievements(it) },
             openInBrowser = browser::openUri,
             copyLink = { user ->
                 scope.launch {
@@ -1027,6 +1117,7 @@ private fun rememberNoteCallbacks(
     onQuote: (Note) -> Unit,
     onEdit: (Note) -> Unit,
     onDelete: (Note) -> Unit,
+    onEditHistory: (Note) -> Unit,
     onRedraft: (Note) -> Unit,
     onMuteAuthor: (Note) -> Unit,
     onBlockAuthor: (Note) -> Unit,
@@ -1047,6 +1138,7 @@ private fun rememberNoteCallbacks(
     val quote by rememberUpdatedState(onQuote)
     val edit by rememberUpdatedState(onEdit)
     val delete by rememberUpdatedState(onDelete)
+    val editHistory by rememberUpdatedState(onEditHistory)
     val redraft by rememberUpdatedState(onRedraft)
     val muteAuthor by rememberUpdatedState(onMuteAuthor)
     val blockAuthor by rememberUpdatedState(onBlockAuthor)
@@ -1115,6 +1207,7 @@ private fun rememberNoteCallbacks(
             },
             edit = { edit(it) },
             delete = { delete(it) },
+            showEditHistory = { editHistory(it) },
             redraft = { redraft(it) },
             muteAuthor = { muteAuthor(it) },
             hideAuthorRenotes = { feedViewModel.hideAuthorRenotes(it.id) },

@@ -55,6 +55,10 @@ class SettingsViewModel(
         viewModelScope.launch { store.setInkTouchStopsAfterPen(enabled) }
     }
 
+    fun setGroupNotifications(enabled: Boolean) {
+        viewModelScope.launch { store.setGroupNotifications(enabled) }
+    }
+
     fun setSystemNotifications(enabled: Boolean) {
         viewModelScope.launch { store.setSystemNotifications(enabled) }
     }

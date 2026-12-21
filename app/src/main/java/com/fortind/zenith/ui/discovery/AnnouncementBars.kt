@@ -49,7 +49,7 @@ fun AnnouncementBars(announcements: List<Announcement>, mfm: MfmEnvironment, onD
 }
 
 @Composable
-private fun AnnouncementBar(announcement: Announcement, mfm: MfmEnvironment, onDismiss: (String) -> Unit) {
+internal fun AnnouncementBar(announcement: Announcement, mfm: MfmEnvironment, onDismiss: ((String) -> Unit)?, date: String? = null) {
     val colors = MaterialTheme.colorScheme
     val (container: Color, content: Color, icon: ImageVector) = when (announcement.kind) {
         AnnouncementKind.Info -> Triple(colors.secondaryContainer, colors.onSecondaryContainer, Icons.Default.Info)
@@ -64,12 +64,12 @@ private fun AnnouncementBar(announcement: Announcement, mfm: MfmEnvironment, onD
         modifier = Modifier
             .fillMaxWidth()
             .testTag("announcement")
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            .then(if (onDismiss != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = if (onDismiss != null) 4.dp else 16.dp),
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.padding(top = 2.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -79,12 +79,15 @@ private fun AnnouncementBar(announcement: Announcement, mfm: MfmEnvironment, onD
                 if (announcement.textMfm.isNotEmpty()) {
                     MfmContent(announcement.textMfm, mfm, style = MaterialTheme.typography.bodyMedium)
                 }
+                date?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
             }
-            TooltipIconButton(
-                label = stringResource(R.string.announcement_dismiss),
-                icon = Icons.Default.Close,
-                onClick = { onDismiss(announcement.id) },
-            )
+            if (onDismiss != null) {
+                TooltipIconButton(
+                    label = stringResource(R.string.announcement_dismiss),
+                    icon = Icons.Default.Close,
+                    onClick = { onDismiss(announcement.id) },
+                )
+            }
         }
     }
 }

@@ -17,6 +17,10 @@ class PeopleActions(
     val openInBrowser: (String) -> Unit,
     val copyLink: (NoteUser) -> Unit,
     val share: (NoteUser) -> Unit,
+    val followOptions: (UserDetail, Boolean?, Boolean?) -> Unit = { _, _, _ -> },
+    val removeFollower: (UserDetail) -> Unit = {},
+    val editMemo: (UserDetail) -> Unit = {},
+    val showAchievements: (UserDetail) -> Unit = {},
 )
 
 class PageKeyTarget(val onRefresh: () -> Unit, val onMoveTab: (Int) -> Unit)

@@ -1191,4 +1191,5 @@ private fun ComposerFailure.messageRes(): Int = when (this) {
     ComposerFailure.ScheduleLimit -> R.string.schedule_failed_limit
     ComposerFailure.SchedulePast -> R.string.schedule_problem_soon
     ComposerFailure.ScheduleUnavailable -> R.string.schedule_failed_unavailable
+    ComposerFailure.QuotesDisabled -> R.string.composer_failed_quotes_disabled
 }

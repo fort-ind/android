@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.fortind.zenith.R
 import com.fortind.zenith.notifications.FortNotification
 import com.fortind.zenith.notifications.NotificationType
+import com.fortind.zenith.notifications.previewText
 import com.fortind.zenith.notifications.titleText
 import com.fortind.zenith.timeline.Reactions
 import com.fortind.zenith.ui.Avatar
@@ -224,7 +225,7 @@ private fun NotificationDetails(
 ) {
     val showsReaction = notification.type == NotificationType.Reaction && notification.reaction != null
     val showsActions = notification.type == NotificationType.FollowRequest
-    val body = notification.notePreview ?: notification.body
+    val body = notification.previewText(LocalResources.current)
     if (!showsReaction && body == null && !showsActions) return
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -333,7 +334,7 @@ private fun FollowRequestActions(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun NotificationAvatar(notification: FortNotification, onOpenActor: () -> Unit) {
+internal fun NotificationAvatar(notification: FortNotification, onOpenActor: () -> Unit) {
     val actor = notification.actor
     val badge = notification.type.badgeColors()
     val tappable = if (actor != null) Modifier.clip(CircleShape).clickable(onClick = onOpenActor) else Modifier

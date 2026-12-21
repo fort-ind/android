@@ -13,7 +13,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
@@ -61,6 +61,7 @@ import com.fortind.zenith.people.UserDetail
 import com.fortind.zenith.people.UserListRow
 import com.fortind.zenith.people.followState
 import com.fortind.zenith.ui.Avatar
+import com.fortind.zenith.ui.presenceDot
 import com.fortind.zenith.ui.PrimaryButton
 import com.fortind.zenith.ui.StatusMessage
 import com.fortind.zenith.ui.collectNearListEnd
@@ -94,27 +95,25 @@ fun FollowListScreen(
     val isOwn = userId == people.myUserId
     var kind by rememberSaveable(userId) { mutableStateOf(initialKind) }
     val showRequests = isOwn && (initialKind == FollowListKind.Requests || owner?.isLocked == true || (people.pending?.count ?: 0) > 0)
-    val kinds = remember(showRequests) {
-        if (showRequests) FollowListKind.entries.toList() else listOf(FollowListKind.Following, FollowListKind.Followers)
+    val sentKey = FollowListKey(userId, FollowListKind.Sent)
+    val sent = people.list(sentKey)
+    SideEffect(ui.people, isOwn, sentKey, sent.status) {
+        if (isOwn && sent.status == UserListStatus.Idle) ui.people.loadList(sentKey)
+    }
+    val showSent = isOwn && (initialKind == FollowListKind.Sent || kind == FollowListKind.Sent || sent.rows.isNotEmpty())
+    val kinds = remember(showRequests, showSent) {
+        buildList {
+            add(FollowListKind.Following)
+            add(FollowListKind.Followers)
+            if (showRequests) add(FollowListKind.Requests)
+            if (showSent) add(FollowListKind.Sent)
+        }
     }
     val key = FollowListKey(userId, kind)
-    val list = people.list(key)
     val environment = LocalNoteEnvironment.current
-    val gridState = rememberLazyGridState()
 
-    SideEffect(ui.people, key, list.status) {
-        if (list.status == UserListStatus.Idle) ui.people.loadList(key)
-    }
     SideEffect(ui.people, userId) { ui.people.open(userId) }
     val currentKey by rememberUpdatedState(key)
-    LaunchedEffect(gridState) {
-        collectNearListEnd(
-            threshold = LOAD_MORE_THRESHOLD,
-            lastVisible = { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 },
-            total = { gridState.layoutInfo.totalItemsCount },
-            onNearEnd = { ui.people.loadMore(currentKey) },
-        )
-    }
     val currentKinds by rememberUpdatedState(kinds)
     val currentKind by rememberUpdatedState(kind)
     DisposableEffect(ui.pageKeys, userId) {
@@ -160,40 +159,68 @@ fun FollowListScreen(
                 description = { stringResource(kinds[it].labelRes()) },
                 testTag = { "follows:tab:${kinds[it].name}" },
             )
-            Box(modifier = Modifier.fillMaxSize()) {
-                when (list.status) {
-                    UserListStatus.Idle, UserListStatus.Loading -> FeedLoading(Modifier.fillMaxWidth().padding(top = 48.dp))
-                    UserListStatus.Hidden -> ListMessage(
-                        icon = Icons.Outlined.Lock,
-                        title = stringResource(R.string.follows_hidden_title),
-                        body = stringResource(R.string.follows_hidden_body),
-                    )
-                    UserListStatus.NeedsPermission -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                        Box(modifier = Modifier.widthIn(max = 480.dp)) { ReauthorizePrompt() }
-                    }
-                    UserListStatus.Failed -> ListMessage(
-                        icon = Icons.Outlined.CloudOff,
-                        title = stringResource(R.string.follows_failed_title),
-                        body = stringResource(R.string.follows_failed_body),
-                        action = stringResource(R.string.feed_retry),
-                        onAction = { ui.people.loadList(key) },
-                    )
-                    UserListStatus.Ready -> UserGrid(
-                        rows = list.rows,
-                        loadMoreFailed = list.loadMoreFailed,
-                        loadingMore = list.loadingMore,
-                        kind = kind,
-                        owner = owner,
-                        myUserId = people.myUserId,
-                        people = people,
-                        environment = environment,
-                        ui = ui,
-                        gridState = gridState,
-                        onOpenPerson = onOpenPerson,
-                        onRetryMore = { ui.people.loadMore(key) },
-                    )
-                }
+            UserListContent(key = key, owner = owner, ui = ui, onOpenPerson = onOpenPerson)
+        }
+    }
+}
+
+@Composable
+internal fun UserListContent(
+    key: FollowListKey,
+    owner: UserDetail?,
+    ui: SocialUi,
+    onOpenPerson: (UserDetail) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val people by ui.people.uiState.collectAsStateWithLifecycle()
+    val list = people.list(key)
+    val kind = key.kind
+    val environment = LocalNoteEnvironment.current
+    val gridState = rememberSaveable(key.toString(), saver = LazyGridState.Saver) { LazyGridState() }
+    SideEffect(ui.people, key, list.status) {
+        if (list.status == UserListStatus.Idle) ui.people.loadList(key)
+    }
+    val currentKey by rememberUpdatedState(key)
+    LaunchedEffect(gridState) {
+        collectNearListEnd(
+            threshold = LOAD_MORE_THRESHOLD,
+            lastVisible = { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 },
+            total = { gridState.layoutInfo.totalItemsCount },
+            onNearEnd = { ui.people.loadMore(currentKey) },
+        )
+    }
+    Box(modifier = modifier.fillMaxSize()) {
+        when (list.status) {
+            UserListStatus.Idle, UserListStatus.Loading -> FeedLoading(Modifier.fillMaxWidth().padding(top = 48.dp))
+            UserListStatus.Hidden -> ListMessage(
+                icon = Icons.Outlined.Lock,
+                title = stringResource(R.string.follows_hidden_title),
+                body = stringResource(R.string.follows_hidden_body),
+            )
+            UserListStatus.NeedsPermission -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.widthIn(max = 480.dp)) { ReauthorizePrompt() }
             }
+            UserListStatus.Failed -> ListMessage(
+                icon = Icons.Outlined.CloudOff,
+                title = stringResource(R.string.follows_failed_title),
+                body = stringResource(R.string.follows_failed_body),
+                action = stringResource(R.string.feed_retry),
+                onAction = { ui.people.loadList(key) },
+            )
+            UserListStatus.Ready -> UserGrid(
+                rows = list.rows,
+                loadMoreFailed = list.loadMoreFailed,
+                loadingMore = list.loadingMore,
+                kind = kind,
+                owner = owner,
+                myUserId = people.myUserId,
+                people = people,
+                environment = environment,
+                ui = ui,
+                gridState = gridState,
+                onOpenPerson = onOpenPerson,
+                onRetryMore = { ui.people.loadMore(key) },
+            )
         }
     }
 }
@@ -235,7 +262,7 @@ private fun UserGrid(
         modifier = Modifier.fillMaxSize().scrollbar(gridState).testTag("follows:list"),
     ) {
         val remoteHost = owner?.user?.host?.takeIf(ValidHost::matches)
-        if (remoteHost != null && kind != FollowListKind.Requests) {
+        if (remoteHost != null && (kind == FollowListKind.Following || kind == FollowListKind.Followers)) {
             item(key = "notice", contentType = "notice", span = fullSpan) {
                 RemoteListNotice(owner, remoteHost, kind, ui)
             }
@@ -310,7 +337,14 @@ private fun UserRow(
             shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
             onLongClick = { menuOffset = DpOffset.Zero },
             onLongClickLabel = stringResource(R.string.person_more),
-            leadingContent = { Avatar(name = detail.user.displayName, url = detail.user.avatarUrl, size = 48.dp) },
+            leadingContent = {
+                Avatar(
+                    name = detail.user.displayName,
+                    url = detail.user.avatarUrl,
+                    size = 48.dp,
+                    modifier = Modifier.presenceDot(detail.user.onlineStatus, ring = MaterialTheme.colorScheme.surfaceContainer),
+                )
+            },
             supportingContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(detail.user.fullHandle, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -386,10 +420,14 @@ private fun FollowListKind.labelRes(): Int = when (this) {
     FollowListKind.Following -> R.string.follows_tab_following
     FollowListKind.Followers -> R.string.follows_tab_followers
     FollowListKind.Requests -> R.string.follows_tab_requests
+    FollowListKind.Sent -> R.string.follows_tab_sent
+    FollowListKind.Search -> R.string.search_tab_people
 }
 
 private fun FollowListKind.emptyRes(): Int = when (this) {
     FollowListKind.Following -> R.string.follows_empty_following
     FollowListKind.Followers -> R.string.follows_empty_followers
     FollowListKind.Requests -> R.string.follows_empty_requests
+    FollowListKind.Sent -> R.string.follows_empty_sent
+    FollowListKind.Search -> R.string.search_people_empty
 }

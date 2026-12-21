@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.fortind.zenith.timeline.TimelineKind
 import com.fortind.zenith.ui.discovery.HashtagsPage
 import com.fortind.zenith.ui.discovery.SearchResultsPage
+import com.fortind.zenith.ui.discovery.AnnouncementsPage
 import com.fortind.zenith.ui.discovery.TagPage
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -820,6 +821,7 @@ private fun TabNavDisplay(
                             onBrowseGames = browseGames,
                             onSeeAllFavorites = seeAllFavorites,
                             onOpenSearch = { query -> stacks.push(AppRoute.Search(query)) },
+                            onOpenPeopleSearch = { query -> stacks.push(AppRoute.Search(query, people = true)) },
                             onOpenTag = { tag -> stacks.openTag(tag, shortcuts) },
                             onOpenHandle = { username, host -> stacks.push(AppRoute.PersonHandle(username, host)) },
                         )
@@ -843,6 +845,7 @@ private fun TabNavDisplay(
                                     stacks.push(AppRoute.Person(userId))
                                 }
                             },
+                            onOpenAnnouncements = { stacks.push(AppRoute.Announcements) },
                         )
                     }
                 }
@@ -858,6 +861,9 @@ private fun TabNavDisplay(
                             onOpenScheduled = { stacks.push(AppRoute.Scheduled) },
                         )
                     }
+                }
+                AppRoute.Announcements -> NavEntry(route) {
+                    EntryPage(contentPadding, null, arrivals, route) { AnnouncementsPage(ui = ui, onBack = { stacks.pop() }) }
                 }
                 AppRoute.Scheduled -> NavEntry(route) {
                     EntryPage(contentPadding, null, arrivals, route) { ScheduledScreen(ui = ui, onBack = { stacks.pop() }) }
@@ -906,7 +912,7 @@ private fun TabNavDisplay(
                     EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { TagPage(route.tag, ui, onBack = { stacks.pop() }) }
                 }
                 is AppRoute.Search -> NavEntry(key = route, metadata = listMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { SearchResultsPage(route.query, ui, onBack = { stacks.pop() }) }
+                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { SearchResultsPage(route.query, route.people, ui, onBack = { stacks.pop() }, onOpenPerson = { stacks.push(AppRoute.Person(it.id)) }) }
                 }
                 AppRoute.Hashtags -> NavEntry(route) {
                     EntryPage(contentPadding, null, arrivals, route) {

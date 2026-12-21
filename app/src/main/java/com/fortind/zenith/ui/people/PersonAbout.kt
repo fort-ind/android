@@ -10,7 +10,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
@@ -24,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -42,9 +53,10 @@ private val RoleColor = Regex("#[0-9a-fA-F]{6}")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PersonAboutContent(detail: UserDetail, environment: NoteEnvironment, modifier: Modifier = Modifier) {
+fun PersonAboutContent(detail: UserDetail, environment: NoteEnvironment, modifier: Modifier = Modifier, onAchievements: (() -> Unit)? = null) {
     val textEnvironment = remember(detail.user, environment.mfm) { environment.mfm.writtenBy(detail.user, environment.userEmoji(detail.user)) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        detail.memo?.let { memo -> MemoCard(memo) }
         if (detail.bioMfm.isNotEmpty()) {
             SelectionContainer {
                 MfmContent(detail.bioMfm, textEnvironment, style = MaterialTheme.typography.bodyLarge)
@@ -61,6 +73,19 @@ fun PersonAboutContent(detail: UserDetail, environment: NoteEnvironment, modifie
             val joined = remember(detail.createdAtMillis) { DateFormat.getDateInstance(DateFormat.LONG).format(Date(detail.createdAtMillis)) }
             AboutLine(stringResource(R.string.person_about_joined), joined)
         }
+        if (onAchievements != null && detail.user.host == null) {
+            TextButton(
+                onClick = onAchievements,
+                contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
+                modifier = Modifier
+                    .offset(x = -ButtonDefaults.TextButtonWithIconContentPadding.calculateStartPadding(LayoutDirection.Ltr))
+                    .testTag("person:achievements"),
+            ) {
+                Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.person_achievements))
+            }
+        }
         detail.fields.forEach { field ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 MfmContent(
@@ -69,9 +94,39 @@ fun PersonAboutContent(detail: UserDetail, environment: NoteEnvironment, modifie
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                SelectionContainer {
-                    MfmContent(field.valueMfm, textEnvironment, style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (detail.isVerified(field)) {
+                        Icon(
+                            imageVector = Icons.Filled.Verified,
+                            contentDescription = stringResource(R.string.person_field_verified),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    SelectionContainer(modifier = Modifier.weight(1f, fill = false)) {
+                        MfmContent(field.valueMfm, textEnvironment, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoCard(memo: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().testTag("person:memo:card"),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(R.string.person_memo_heading),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SelectionContainer {
+                Text(memo, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

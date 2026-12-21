@@ -5,6 +5,8 @@ import com.fortind.zenith.ink.SheetShape
 import com.fortind.zenith.media.CaptureMode
 import com.fortind.zenith.media.VideoOptions
 import com.fortind.zenith.notifications.NotificationCategory
+import com.fortind.zenith.timeline.FilterScope
+import com.fortind.zenith.timeline.TimelineFilter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -69,6 +71,14 @@ class FakeSettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
                 notificationCategories = if (enabled) it.notificationCategories + category else it.notificationCategories - category
             )
         }
+    }
+
+    override suspend fun setTimelineFilter(scope: FilterScope, filter: TimelineFilter) {
+        state.update { it.copy(timelineFilters = it.timelineFilters + (scope to filter)) }
+    }
+
+    override suspend fun setGroupNotifications(enabled: Boolean) {
+        state.update { it.copy(groupNotifications = enabled) }
     }
 
     override suspend fun setInkDrawWithMouse(enabled: Boolean) {

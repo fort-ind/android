@@ -1,5 +1,7 @@
 package com.fortind.zenith.ui.feed
 
+import com.fortind.zenith.timeline.FilterScope
+import com.fortind.zenith.timeline.TimelineFilter
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.timeline.NoteCollection
@@ -130,6 +132,8 @@ data class FeedUiState(
     val authResolved: Boolean = false,
     val signedIn: Boolean = false,
     val myUserId: String? = null,
+    val canQuote: Boolean = true,
+    val filters: Map<FilterScope, TimelineFilter> = emptyMap(),
     val selected: TimelineKind = TimelineKind.Home,
     val collection: NoteCollection? = null,
     val lists: Map<NoteListKey, TimelineState> = TimelineKind.entries.associate { NoteListKey.Timeline(it) to TimelineState() },

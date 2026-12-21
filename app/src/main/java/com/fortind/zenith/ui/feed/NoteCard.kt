@@ -5,6 +5,9 @@ import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import com.fortind.zenith.ui.handCursor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.SideEffect
@@ -64,6 +67,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
@@ -77,11 +82,14 @@ import com.fortind.zenith.R
 import com.fortind.zenith.ui.Cursors
 import com.fortind.zenith.mfm.MfmText
 import com.fortind.zenith.timeline.Note
+import com.fortind.zenith.timeline.Reactions
 import com.fortind.zenith.timeline.NoteUser
 import androidx.compose.material3.MenuDefaults
 import com.fortind.zenith.timeline.Visibility
 import com.fortind.zenith.timeline.firstPreviewLink
 import com.fortind.zenith.ui.Avatar
+import com.fortind.zenith.ui.labelRes
+import com.fortind.zenith.ui.presenceDot
 import com.fortind.zenith.ui.contextMenuTrigger
 import com.fortind.zenith.ui.focusRing
 import com.fortind.zenith.ui.mfm.MfmContent
@@ -169,7 +177,7 @@ fun NoteCard(
                 .semantics {
                     if (selected && !focal) this.selected = true
                     if (!target.deleted) {
-                        customActions = listOf(
+                        customActions = listOfNotNull(
                             CustomAccessibilityAction(labels.reply) { callbacks.reply(target); true },
                             CustomAccessibilityAction(labels.like) { callbacks.reactDefault(target); true },
                             CustomAccessibilityAction(labels.react) { callbacks.openReactionPicker(target); true },
@@ -177,7 +185,7 @@ fun NoteCard(
                                 if (renoted) callbacks.unrenote(target) else callbacks.renote(target)
                                 true
                             },
-                            CustomAccessibilityAction(labels.quote) { callbacks.quote(target); true },
+                            if (environment.canQuote) CustomAccessibilityAction(labels.quote) { callbacks.quote(target); true } else null,
                             CustomAccessibilityAction(labels.copyLink) { callbacks.copyLink(target); true },
                             CustomAccessibilityAction(labels.openBrowser) { callbacks.openUrl(target.webUrl); true },
                             CustomAccessibilityAction(labels.more) { openMenu(DpOffset.Zero); true },
@@ -188,6 +196,7 @@ fun NoteCard(
             CompositionLocalProvider(LocalPointerClaims provides pointerClaims) {
                 Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 2.dp)) {
                     if (note.isPureRenote) RenoteHeader(note, environment)
+                    note.reactedWith?.let { ReactedHeader(it, target, environment) }
                     if (target.deleted) {
                         DeletedStub(R.string.note_deleted)
                     } else if (target.isHidden) {
@@ -261,12 +270,14 @@ private fun NoteMain(
     reveal: NoteReveal,
     selectableText: Boolean,
 ) {
+    val presence = note.user.onlineStatus.labelRes()?.let { stringResource(it) }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Avatar(
             name = note.user.displayName,
             url = note.user.avatarUrl,
             size = if (focal) 48.dp else 40.dp,
             modifier = Modifier
+                .presenceDot(note.user.onlineStatus, ring = MaterialTheme.colorScheme.surface, diameter = 10.dp)
                 .mousePostDrag(note, callbacks)
                 .combinedClickable(
                     onClickLabel = stringResource(R.string.person_menu_view),
@@ -275,10 +286,14 @@ private fun NoteMain(
                 ) { callbacks.openProfile(note.user) }
                 .hoverCard(HoverTarget.Profile(note.user))
                 .testTag("note:avatar")
-                .semantics { contentDescription = note.user.handle },
+                .semantics {
+                    contentDescription = note.user.handle
+                    if (presence != null) stateDescription = presence
+                },
         )
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             NoteHeader(note, environment, callbacks)
+            if (note.user.showsTicker()) InstanceTickerChip(note.user)
             if (showReplyContext) note.reply?.let { ReplyContext(it) }
             if (selectableText) {
                 SelectionContainer { NoteContent(note, environment, callbacks, focal, reveal) }
@@ -288,6 +303,20 @@ private fun NoteMain(
             if (note.reactions.isNotEmpty()) ReactionChips(note, environment, callbacks)
             NoteActionBar(note, environment, callbacks)
         }
+    }
+}
+
+@Composable
+private fun ReactedHeader(reaction: String, target: Note, environment: NoteEnvironment) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    val spoken = stringResource(R.string.note_reacted_with, Reactions.spokenName(reaction))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(start = 22.dp, bottom = 6.dp).clearAndSetSemantics { contentDescription = spoken },
+    ) {
+        Text(stringResource(R.string.note_reacted), style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
+        ReactionGlyph(reaction, target.reactionEmojis, environment, sizeDp = 20)
     }
 }
 
@@ -364,11 +393,22 @@ fun NoteHeader(note: Note, environment: NoteEnvironment, callbacks: NoteCallback
         }
         VisibilityIcon(note)
         if (note.editedAtMillis != null) {
+            val historyLabel = stringResource(R.string.note_edit_history_open)
             Icon(
                 Icons.Default.Edit,
                 contentDescription = stringResource(R.string.note_edited),
                 tint = subtle,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier
+                    .size(14.dp)
+                    .then(
+                        if (callbacks != null) {
+                            Modifier
+                                .handCursor()
+                                .clickable(onClickLabel = historyLabel, role = Role.Button) { callbacks.showEditHistory(note) }
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
         }
         Text(
@@ -524,7 +564,7 @@ private fun QuoteCard(quoted: Note, environment: NoteEnvironment, callbacks: Not
             if (summary.isNotEmpty()) {
                 MfmContent(summary, textEnvironment, style = MaterialTheme.typography.bodyMedium, maxLines = 6)
             }
-            if (quoted.files.isNotEmpty() && quoted.cw == null) MediaGrid(quoted, environment, callbacks)
+            if (quoted.files.isNotEmpty() && quoted.cwMfm == null) MediaGrid(quoted, environment, callbacks)
         }
     }
 }
@@ -579,6 +619,12 @@ fun NoteMenuItems(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
         MenuItem(R.string.note_menu_edit) {
             onDismiss()
             callbacks.edit(note)
+        }
+    }
+    if (note.editedAtMillis != null && !note.deleted) {
+        MenuItem(R.string.note_menu_edit_history) {
+            onDismiss()
+            callbacks.showEditHistory(note)
         }
     }
     MenuItem(R.string.note_menu_copy_link) {

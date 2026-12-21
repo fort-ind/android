@@ -8,6 +8,7 @@ import com.fortind.zenith.net.webUrlMap
 import org.json.JSONArray
 import org.json.JSONObject
 import com.fortind.zenith.mfm.plainDisplayName
+import com.fortind.zenith.timeline.mergeContentWarning
 
 enum class NotificationType(val apiName: String) {
     Mention("mention"),
@@ -65,7 +66,16 @@ data class FortNotification(
     val body: String?,
     val isDirect: Boolean = false,
     val hasMyReaction: Boolean = false,
+    val achievement: String? = null,
+    val renotedNoteId: String? = null,
 ) {
+    val groupKey: String?
+        get() = when (type) {
+            NotificationType.Reaction -> noteId?.let { "reaction:$it" }
+            NotificationType.Renote -> (renotedNoteId ?: noteId)?.let { "renote:$it" }
+            else -> null
+        }
+
     val webUrl: String?
         get() = when {
             noteId != null -> "https://${FortInstance.HOST}/notes/$noteId"
@@ -90,15 +100,20 @@ fun parseNotification(json: JSONObject): FortNotification? {
         createdAtMillis = parseTimestamp(json.optString("createdAt")),
         actor = json.optJSONObject("user")?.let(::parseActor),
         noteId = note?.optStringOrNull("id"),
-        notePreview = note?.let { it.optStringOrNull("cw") ?: it.optStringOrNull("text") },
+        notePreview = note?.let { it.displayContentWarning() ?: it.optStringOrNull("text") },
         reaction = reaction,
         reactionEmojis = note?.optJSONObject("reactionEmojis")?.webUrlMap().orEmpty(),
         title = json.optStringOrNull("header"),
         body = json.optStringOrNull("body") ?: json.optStringOrNull("reason") ?: json.optStringOrNull("message"),
         isDirect = note?.optStringOrNull("visibility") == DIRECT_VISIBILITY,
         hasMyReaction = note?.optStringOrNull("myReaction") != null,
+        achievement = json.optStringOrNull("achievement"),
+        renotedNoteId = note?.optJSONObject("renote")?.optStringOrNull("id") ?: note?.optStringOrNull("renoteId"),
     )
 }
+
+private fun JSONObject.displayContentWarning(): String? =
+    mergeContentWarning(optStringOrNull("cw"), optJSONObject("user")?.optStringOrNull("mandatoryCW"))
 
 private fun parseActor(json: JSONObject): NotificationActor? {
     val id = json.optStringOrNull("id") ?: return null

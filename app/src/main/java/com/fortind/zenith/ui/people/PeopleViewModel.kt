@@ -15,6 +15,9 @@ import com.fortind.zenith.net.ApiErrorCodes
 import com.fortind.zenith.net.HttpStatusException
 import com.fortind.zenith.net.MissingPermissionException
 import com.fortind.zenith.net.isRateLimited
+import com.fortind.zenith.people.LookupFailedException
+import com.fortind.zenith.people.LookupResult
+import com.fortind.zenith.people.UserAchievement
 import com.fortind.zenith.people.FollowApi
 import com.fortind.zenith.window.WindowEvent
 import com.fortind.zenith.window.WindowLink
@@ -114,6 +117,12 @@ sealed interface PeopleEvent {
     data object Reported : PeopleEvent
 
     data class ReportFailed(val failure: ReportFailure) : PeopleEvent
+
+    data object FollowerRemoved : PeopleEvent
+
+    data object UpdateFailed : PeopleEvent
+
+    data object MemoSaved : PeopleEvent
 }
 
 private sealed interface PeopleAuth {
@@ -308,6 +317,68 @@ class PeopleViewModel(
         }
     }
 
+    fun setFollowOptions(userId: String, notifyOnPosts: Boolean? = null, withReplies: Boolean? = null) {
+        val token = token ?: return signInRequired()
+        val detail = _uiState.value.detailOf(userId) ?: return
+        if (!detail.isFollowing || _uiState.value.person(userId).busy) return
+        apply(detail.copy(notifyOnPosts = notifyOnPosts ?: detail.notifyOnPosts, followsWithReplies = withReplies ?: detail.followsWithReplies))
+        viewModelScope.launch {
+            try {
+                follows.updateFollow(token, userId, notifyOnPosts, withReplies)
+            } catch (e: IOException) {
+                handleFailure(e) { _events.trySend(PeopleEvent.UpdateFailed) }
+                reread(userId)
+            }
+        }
+    }
+
+    fun removeFollower(userId: String) {
+        val token = token ?: return signInRequired()
+        val detail = _uiState.value.detailOf(userId) ?: return
+        if (_uiState.value.person(userId).busy) return
+        updatePerson(userId) { it.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                follows.removeFollower(token, userId)
+                apply(detail.copy(isFollowed = false))
+                windows.publish(WindowEvent.RelationChanged(userId))
+                _events.trySend(PeopleEvent.FollowerRemoved)
+                reread(userId)
+                rereadMe()
+            } catch (e: IOException) {
+                handleFailure(e) { _events.trySend(PeopleEvent.UpdateFailed) }
+            } finally {
+                updatePerson(userId) { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun setMemo(userId: String, memo: String) {
+        val token = token ?: return signInRequired()
+        val detail = _uiState.value.detailOf(userId) ?: return
+        val value = memo.trim().takeIf(String::isNotEmpty)
+        if (value == detail.memo) return
+        apply(detail.copy(memo = value))
+        viewModelScope.launch {
+            try {
+                users.updateMemo(token, userId, value)
+                _events.trySend(PeopleEvent.MemoSaved)
+            } catch (e: IOException) {
+                handleFailure(e) { _events.trySend(PeopleEvent.UpdateFailed) }
+                reread(userId)
+            }
+        }
+    }
+
+    suspend fun achievements(userId: String): List<UserAchievement> = users.achievements(token, userId)
+
+    suspend fun lookup(uri: String): LookupResult {
+        val token = token ?: throw LookupFailedException(null)
+        val result = users.lookup(token, uri)
+        if (result is LookupResult.Person) apply(result.detail)
+        return result
+    }
+
     fun relationChanged(userId: String) {
         if (userId in _uiState.value.people) viewModelScope.launch { reread(userId) }
     }
@@ -334,7 +405,7 @@ class PeopleViewModel(
         val settled = if (key.kind == FollowListKind.Requests) settledAnswers() else emptySet()
         listJobs[key] = viewModelScope.launch {
             try {
-                val rows = page(key, untilId = null)
+                val rows = page(key, cursor = null)
                 if (settled.isNotEmpty()) _uiState.update { it.copy(answers = it.answers - settled) }
                 updateList(key) {
                     UserListState(
@@ -368,7 +439,7 @@ class PeopleViewModel(
         updateList(key) { it.copy(loadingMore = true, loadMoreFailed = false) }
         listJobs[key] = viewModelScope.launch {
             try {
-                val rows = page(key, untilId = cursor)
+                val rows = page(key, cursor = cursor)
                 val known = _uiState.value.list(key).rows.mapTo(HashSet()) { it.pagingId }
                 updateList(key) {
                     it.copy(
@@ -385,11 +456,20 @@ class PeopleViewModel(
         }
     }
 
-    private fun canLoad(key: FollowListKey): Boolean = key.kind != FollowListKind.Requests || token != null
+    private fun canLoad(key: FollowListKey): Boolean =
+        (key.kind != FollowListKind.Requests && key.kind != FollowListKind.Sent) || token != null
 
-    private suspend fun page(key: FollowListKey, untilId: String?): List<UserListRow> = when (key.kind) {
-        FollowListKind.Requests -> token?.let { users.followRequests(it, untilId, LIST_PAGE_SIZE) }.orEmpty()
-        else -> users.follows(token, key.userId, key.kind, untilId, LIST_PAGE_SIZE)
+    private suspend fun page(key: FollowListKey, cursor: String?): List<UserListRow> = when (key.kind) {
+        FollowListKind.Requests -> token?.let { users.followRequests(it, cursor, LIST_PAGE_SIZE) }.orEmpty()
+        FollowListKind.Sent -> token?.let { users.sentRequests(it, cursor, LIST_PAGE_SIZE) }.orEmpty()
+            .map { row -> row.copy(detail = row.detail.copy(hasPendingRequestFromYou = true)) }
+        FollowListKind.Search -> {
+            val offset = cursor?.toIntOrNull() ?: 0
+            users.search(token, key.userId, offset, LIST_PAGE_SIZE).mapIndexed { index, detail ->
+                UserListRow((offset + index + 1).toString(), detail)
+            }
+        }
+        else -> users.follows(token, key.userId, key.kind, cursor, LIST_PAGE_SIZE)
     }
 
     fun refreshPending() {

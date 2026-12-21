@@ -25,6 +25,16 @@ sealed interface NoteListKey {
         override val ownerId: String = userId
     }
 
+    data class Featured(val userId: String) : NoteListKey {
+        override val isPrimary: Boolean = false
+        override val ownerId: String = userId
+    }
+
+    data class UserReactions(val userId: String) : NoteListKey {
+        override val isPrimary: Boolean = false
+        override val ownerId: String = userId
+    }
+
     data class Tag(val tag: String) : NoteListKey {
         override val isPrimary: Boolean = false
     }
@@ -48,6 +58,10 @@ class NotesApiSource(private val api: NotesApi) : NoteSource {
         }
         is NoteListKey.UserNotes -> api.userNotes(token, key.userId, key.tab, cursor, limit).let { NotePage(it, it.lastOrNull()?.id) }
         is NoteListKey.Pinned -> NotePage(emptyList(), null)
+        is NoteListKey.Featured -> api.featuredNotes(token, key.userId, cursor, limit).let { NotePage(it, it.lastOrNull()?.id) }
+        is NoteListKey.UserReactions -> api.userReactions(token, key.userId, cursor, limit).let { page ->
+            NotePage(page.map { it.note.copy(reactedWith = it.reaction) }, page.lastOrNull()?.id)
+        }
         is NoteListKey.Tag -> api.notesByTag(token, key.tag, cursor, limit).let { NotePage(it, it.lastOrNull()?.id) }
         is NoteListKey.Search -> api.searchNotes(requireNotNull(token), key.search, cursor, limit).let { NotePage(it, it.lastOrNull()?.id) }
     }

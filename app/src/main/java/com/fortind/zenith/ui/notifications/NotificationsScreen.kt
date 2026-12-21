@@ -1,5 +1,8 @@
 package com.fortind.zenith.ui.notifications
 
+import com.fortind.zenith.notifications.NotificationRow
+import com.fortind.zenith.notifications.groupNotifications
+import com.fortind.zenith.ui.theme.LocalAppSettings
 import com.fortind.zenith.ui.NOT_NEAR_END
 import com.fortind.zenith.ui.login.ManualLinkCard
 import android.content.ClipData
@@ -24,8 +27,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -54,6 +60,9 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -99,6 +108,7 @@ import com.fortind.zenith.ui.nav.AppDestination
 import com.fortind.zenith.ui.nav.OnTabReselected
 import com.fortind.zenith.ui.nav.scrollToTop
 import com.fortind.zenith.ui.PullThresholdHaptic
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
@@ -114,6 +124,7 @@ fun NotificationsScreen(
     onOpenNote: (String) -> Unit,
     onOpenPerson: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAnnouncements: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
@@ -125,6 +136,7 @@ fun NotificationsScreen(
             val message = when (event) {
                 NotificationsEvent.MarkReadFailed -> resources.getString(R.string.notifications_mark_read_failed)
                 NotificationsEvent.FollowRequestFailed -> resources.getString(R.string.notifications_follow_request_failed)
+                NotificationsEvent.ClearFailed -> resources.getString(R.string.notifications_clear_failed)
             }
             snackbarHostState.showSnackbar(message)
         }
@@ -143,7 +155,16 @@ fun NotificationsScreen(
             )
         },
         actions = {
-            if (ready) HeaderActions(unreadCount, onRefresh = viewModel::refresh, onMarkAllRead = viewModel::markAllAsRead)
+            if (ready) {
+                HeaderActions(
+                    unreadCount,
+                    hasItems = (state as NotificationsUiState.Ready).items.isNotEmpty(),
+                    onRefresh = viewModel::refresh,
+                    onMarkAllRead = viewModel::markAllAsRead,
+                    onClearAll = viewModel::clearAll,
+                    onOpenAnnouncements = onOpenAnnouncements,
+                )
+            }
         },
     )
 
@@ -160,6 +181,8 @@ fun NotificationsScreen(
                 onRetry = viewModel::retry,
                 onLoadMore = viewModel::loadMore,
                 onMarkAllRead = viewModel::markAllAsRead,
+                onClearAll = viewModel::clearAll,
+                onOpenAnnouncements = onOpenAnnouncements,
                 actions = actions,
                 showTitle = !titleInCaption,
             )
@@ -211,6 +234,8 @@ private fun ReadyContent(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     onMarkAllRead: () -> Unit,
+    onClearAll: () -> Unit,
+    onOpenAnnouncements: () -> Unit,
     actions: NotificationActions,
     showTitle: Boolean,
 ) {
@@ -242,6 +267,9 @@ private fun ReadyContent(
             onFilter = onFilter,
             onRefresh = onRefresh,
             onMarkAllRead = onMarkAllRead,
+            onClearAll = onClearAll,
+            onOpenAnnouncements = onOpenAnnouncements,
+            hasItems = state.items.isNotEmpty(),
             showTitle = showTitle,
         )
         PullToRefreshBox(
@@ -284,6 +312,9 @@ private fun Header(
     onFilter: (NotificationFilter) -> Unit,
     onRefresh: () -> Unit,
     onMarkAllRead: () -> Unit,
+    onClearAll: () -> Unit,
+    onOpenAnnouncements: () -> Unit,
+    hasItems: Boolean,
     showTitle: Boolean,
 ) {
     Column(
@@ -305,7 +336,14 @@ private fun Header(
                         .padding(start = 8.dp)
                         .semantics { heading() },
                 )
-                HeaderActions(unreadCount, onRefresh = onRefresh, onMarkAllRead = onMarkAllRead)
+                HeaderActions(
+                    unreadCount,
+                    hasItems = hasItems,
+                    onRefresh = onRefresh,
+                    onMarkAllRead = onMarkAllRead,
+                    onClearAll = onClearAll,
+                    onOpenAnnouncements = onOpenAnnouncements,
+                )
             }
         }
         FilterChips(selected = filter, onSelect = onFilter)
@@ -313,13 +351,51 @@ private fun Header(
 }
 
 @Composable
-private fun HeaderActions(unreadCount: Int, onRefresh: () -> Unit, onMarkAllRead: () -> Unit) {
+private fun HeaderActions(
+    unreadCount: Int,
+    hasItems: Boolean,
+    onRefresh: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onClearAll: () -> Unit,
+    onOpenAnnouncements: () -> Unit,
+) {
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    TooltipIconButton(
+        label = stringResource(R.string.announcements_title),
+        onClick = onOpenAnnouncements,
+        icon = Icons.Outlined.Campaign,
+    )
     TooltipIconButton(
         label = stringResource(R.string.notifications_mark_all_read),
         onClick = onMarkAllRead,
         enabled = unreadCount > 0,
         icon = Icons.Default.DoneAll,
     )
+    TooltipIconButton(
+        label = stringResource(R.string.notifications_clear_all),
+        onClick = { confirmClear = true },
+        enabled = hasItems,
+        icon = Icons.Default.ClearAll,
+    )
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.notifications_clear_title)) },
+            text = { Text(stringResource(R.string.notifications_clear_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        onClearAll()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(stringResource(R.string.notifications_clear_confirm))
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.note_dialog_cancel)) } },
+        )
+    }
     TooltipIconButton(
         label = stringResource(R.string.notifications_refresh),
         onClick = onRefresh,
@@ -406,6 +482,10 @@ private fun NotificationList(
     val currentOnLoadMore by rememberUpdatedState(onLoadMore)
     val now by rememberNow()
     val items = state.items
+    val grouped = LocalAppSettings.current.groupNotifications
+    val rows = remember(items, grouped) {
+        if (grouped) groupNotifications(items, NotificationsViewModel.PAGE_SIZE) else items.map(NotificationRow::Single)
+    }
 
     OnTabReselected(AppDestination.NOTIFICATIONS) { listState.scrollToTop(animate = !reduceMotion) }
 
@@ -430,18 +510,29 @@ private fun NotificationList(
             .scrollbar(listState),
     ) {
         itemsIndexed(
-            items = items,
-            key = { _, notification: FortNotification -> notification.id },
-            contentType = { _, _ -> "notification" },
-        ) { index, notification ->
-            NotificationItem(
-                notification = notification,
-                followProgress = state.followRequests[notification.id],
-                shapes = ListItemDefaults.segmentedShapes(index = index, count = items.size),
-                now = now,
-                actions = actions,
-                modifier = if (reduceMotion) Modifier else Modifier.animateItem(),
-            )
+            items = rows,
+            key = { _, row: NotificationRow -> row.key },
+            contentType = { _, row: NotificationRow -> if (row is NotificationRow.Group) "notification-group" else "notification" },
+        ) { index, row ->
+            val shapes = ListItemDefaults.segmentedShapes(index = index, count = rows.size)
+            val itemModifier = if (reduceMotion) Modifier else Modifier.animateItem()
+            when (row) {
+                is NotificationRow.Single -> NotificationItem(
+                    notification = row.lead,
+                    followProgress = state.followRequests[row.lead.id],
+                    shapes = shapes,
+                    now = now,
+                    actions = actions,
+                    modifier = itemModifier,
+                )
+                is NotificationRow.Group -> NotificationGroupItem(
+                    group = row,
+                    shapes = shapes,
+                    now = now,
+                    actions = actions,
+                    modifier = itemModifier,
+                )
+            }
         }
         if (state.loadingMore) {
             item(key = "loading-more", contentType = "footer") {

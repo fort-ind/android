@@ -30,6 +30,7 @@ fun webUrlFor(route: AppRoute?): String? {
         is AppRoute.Tag -> "$base/tags/${encodePart(route.tag)}"
         is AppRoute.Search -> "$base/search?q=${encodePart(route.query)}"
         AppRoute.Hashtags -> "$base/explore"
+        AppRoute.Announcements -> "$base/announcements"
         AppRoute.Notifications -> "$base/my/notifications"
         is AppRoute.Settings -> "$base/settings"
         AppRoute.Games -> null

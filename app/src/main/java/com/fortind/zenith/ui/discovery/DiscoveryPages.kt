@@ -1,5 +1,12 @@
 package com.fortind.zenith.ui.discovery
 
+import com.fortind.zenith.people.FollowListKind
+import com.fortind.zenith.people.UserDetail
+import com.fortind.zenith.ui.people.FollowListKey
+import com.fortind.zenith.ui.people.SegmentTabs
+import com.fortind.zenith.ui.people.UserListContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -224,32 +231,84 @@ fun TagPage(tag: String, ui: SocialUi, onBack: () -> Unit) {
     )
 }
 
+private enum class SearchTab(@param:StringRes val labelRes: Int) {
+    Posts(R.string.search_tab_posts),
+    People(R.string.search_tab_people),
+}
+
 @Composable
-fun SearchResultsPage(query: String, ui: SocialUi, onBack: () -> Unit) {
+fun SearchResultsPage(query: String, people: Boolean, ui: SocialUi, onBack: () -> Unit, onOpenPerson: (UserDetail) -> Unit) {
     val feed by ui.feed.uiState.collectAsStateWithLifecycle()
     var media by rememberSaveable(query) { mutableStateOf<SearchMedia?>(null) }
     var onlyHere by rememberSaveable(query) { mutableStateOf(false) }
-    if (!feed.signedIn) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            FeedMessage(TimelineStatus.SignInRequired, null, onRetry = {}, onLogIn = ui.feed::logIn)
-        }
+    var tab by rememberSaveable(query) { mutableStateOf(if (people || !feed.signedIn) SearchTab.People else SearchTab.Posts) }
+    val title = stringResource(R.string.search_results_title, query)
+    val tabs = @Composable {
+        SegmentTabs(
+            count = SearchTab.entries.size,
+            isSelected = { SearchTab.entries[it] == tab },
+            onSelect = { tab = SearchTab.entries[it] },
+            label = { stringResource(SearchTab.entries[it].labelRes) },
+            description = { stringResource(SearchTab.entries[it].labelRes) },
+            testTag = { "search:tab:${SearchTab.entries[it].name}" },
+        )
+    }
+    if (tab == SearchTab.Posts && feed.signedIn) {
+        NoteListPage(
+            key = NoteListKey.Search(NoteSearch(query, media, onlyHere)),
+            title = title,
+            emptyBody = R.string.search_empty,
+            ui = ui,
+            onBack = onBack,
+            stickyHeader = {
+                Column {
+                    tabs()
+                    SearchFilters(
+                        media = media,
+                        onlyHere = onlyHere,
+                        onMedia = { media = it },
+                        onOnlyHere = { onlyHere = it },
+                    )
+                }
+            },
+        )
         return
     }
-    NoteListPage(
-        key = NoteListKey.Search(NoteSearch(query, media, onlyHere)),
-        title = stringResource(R.string.search_results_title, query),
-        emptyBody = R.string.search_empty,
-        ui = ui,
-        onBack = onBack,
-        stickyHeader = {
-            SearchFilters(
-                media = media,
-                onlyHere = onlyHere,
-                onMedia = { media = it },
-                onOnlyHere = { onlyHere = it },
+    val key = FollowListKey(query, FollowListKind.Search)
+    SimplePage(title = title, onBack = onBack, onRefresh = { ui.people.loadList(key) }) {
+        tabs()
+        if (tab == SearchTab.Posts) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                FeedMessage(TimelineStatus.SignInRequired, null, onRetry = {}, onLogIn = ui.feed::logIn)
+            }
+        } else {
+            UserListContent(key = key, owner = null, ui = ui, onOpenPerson = onOpenPerson)
+        }
+    }
+}
+
+@Composable
+private fun SimplePage(title: String, onBack: () -> Unit, onRefresh: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            CaptionTopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() }) },
+                navigation = {
+                    TooltipIconButton(label = stringResource(R.string.person_back), icon = Icons.AutoMirrored.Filled.ArrowBack, onClick = onBack)
+                },
+                actions = {
+                    TooltipIconButton(label = stringResource(R.string.feed_refresh), icon = Icons.Default.Refresh, onClick = onRefresh)
+                },
             )
         },
-    )
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
 }
 
 @Composable

@@ -44,6 +44,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -84,6 +86,7 @@ import com.fortind.zenith.ui.revealTopBarOnWheel
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialUi
 import com.fortind.zenith.ui.verticalScrollWithBar
+import com.fortind.zenith.ui.horizontalScrollWithBar
 import com.fortind.zenith.ui.nav.AppDestination
 import com.fortind.zenith.ui.nav.OnTabReselected
 import com.fortind.zenith.ui.nav.scrollToTop
@@ -95,13 +98,25 @@ import com.fortind.zenith.ui.SkeletonProfile
 
 val PersonListWidth: Dp = 440.dp
 
+private const val MAX_FITTED_SEGMENTS = 4
+
 enum class PersonLayout { Stacked, Split }
 
 enum class PersonTab(val labelRes: Int, val descriptionRes: Int, val notesTab: UserNotesTab?) {
     Notes(R.string.person_tab_notes, R.string.person_tab_notes, UserNotesTab.Notes),
     Replies(R.string.person_tab_replies, R.string.person_tab_replies_description, UserNotesTab.NotesAndReplies),
     Media(R.string.person_tab_media, R.string.person_tab_media, UserNotesTab.Media),
+    Featured(R.string.person_tab_featured, R.string.person_tab_featured_description, null),
+    Reactions(R.string.person_tab_reactions, R.string.person_tab_reactions_description, null),
     Bookmarks(R.string.person_tab_bookmarks, R.string.person_tab_bookmarks, null),
+}
+
+private fun personTabs(isOwn: Boolean, detail: UserDetail?): List<PersonTab> = PersonTab.entries.filter { tab ->
+    when (tab) {
+        PersonTab.Bookmarks -> isOwn
+        PersonTab.Reactions -> isOwn || (detail != null && detail.user.host == null && detail.publicReactions)
+        else -> true
+    }
 }
 
 @Composable
@@ -110,9 +125,11 @@ fun rememberPersonLayout(): PersonLayout {
     return if (size.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_LARGE_LOWER_BOUND)) PersonLayout.Split else PersonLayout.Stacked
 }
 
-private fun PersonTab.listKey(userId: String): NoteListKey = when (val tab = notesTab) {
-    null -> NoteListKey.Bookmarks
-    else -> NoteListKey.UserNotes(userId, tab)
+private fun PersonTab.listKey(userId: String): NoteListKey = when (this) {
+    PersonTab.Bookmarks -> NoteListKey.Bookmarks
+    PersonTab.Featured -> NoteListKey.Featured(userId)
+    PersonTab.Reactions -> NoteListKey.UserReactions(userId)
+    else -> NoteListKey.UserNotes(userId, requireNotNull(notesTab))
 }
 
 private val UserDetail.limited: Boolean get() = isSuspended || hasMoved
@@ -273,8 +290,9 @@ private fun PersonNotes(
     val detail = people.person(userId).detail
     val environment = LocalNoteEnvironment.current
     val reduceMotion = rememberReduceMotion()
-    val tabs = remember(isOwn) { if (isOwn) PersonTab.entries.toList() else PersonTab.entries.filter { it != PersonTab.Bookmarks } }
-    var tab by rememberSaveable(userId) { mutableStateOf(PersonTab.Notes) }
+    val tabs = remember(isOwn, detail?.publicReactions, detail?.user?.host) { personTabs(isOwn, detail) }
+    var chosenTab by rememberSaveable(userId) { mutableStateOf(PersonTab.Notes) }
+    val tab = chosenTab.takeIf { it in tabs } ?: PersonTab.Notes
     val key = tab.listKey(userId)
     val timeline = feed.list(key)
     val pinnedKey = NoteListKey.Pinned(userId)
@@ -290,7 +308,7 @@ private fun PersonNotes(
     }
     SideEffect(ui.pageKeys.bookmarksRequested, isOwn) {
         if (ui.pageKeys.bookmarksRequested && isOwn) {
-            tab = PersonTab.Bookmarks
+            chosenTab = PersonTab.Bookmarks
             ui.pageKeys.bookmarksRequested = false
         }
     }
@@ -307,7 +325,7 @@ private fun PersonNotes(
     val currentTab by rememberUpdatedState(tab)
     val moveTab = { step: Int ->
         val index = currentTabs.indexOf(currentTab)
-        tab = currentTabs[(index + step).mod(currentTabs.size)]
+        chosenTab = currentTabs[(index + step).mod(currentTabs.size)]
     }
     DisposableEffect(ui.pageKeys, userId) {
         val target = PageKeyTarget(onRefresh = { currentRefresh() }, onMoveTab = { moveTab(it) })
@@ -346,7 +364,7 @@ private fun PersonNotes(
             reduceMotion = reduceMotion,
             fullHeader = header,
             stickyHeader = {
-                PersonTabs(tabs = tabs, selected = tab, onSelect = { tab = it })
+                PersonTabs(tabs = tabs, selected = tab, onSelect = { chosenTab = it })
             },
             pinned = if (tab == PersonTab.Notes) feed.list(pinnedKey).items else emptyList(),
             banner = if (feed.needsPermission) {
@@ -354,7 +372,12 @@ private fun PersonNotes(
             } else {
                 null
             },
-            emptyBody = if (tab == PersonTab.Bookmarks) R.string.bookmarks_empty_body else R.string.person_notes_empty,
+            emptyBody = when (tab) {
+                PersonTab.Bookmarks -> R.string.bookmarks_empty_body
+                PersonTab.Featured -> R.string.person_featured_empty
+                PersonTab.Reactions -> R.string.person_reactions_empty
+                else -> R.string.person_notes_empty
+            },
         )
     }
 }
@@ -382,18 +405,26 @@ fun SegmentTabs(
     testTag: (Int) -> String,
     modifier: Modifier = Modifier,
 ) {
+    val scrolls = count > MAX_FITTED_SEGMENTS
+    val scrollState = rememberScrollState()
     Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .wrapContentWidth(Alignment.CenterHorizontally)
                 .widthIn(max = FeedMaxWidth)
                 .fillMaxWidth()
+                .then(if (scrolls) Modifier.horizontalScrollWithBar(scrollState) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
             repeat(count) { index ->
                 val spoken = description(index)
+                val selected = isSelected(index)
+                val reveal = remember { BringIntoViewRequester() }
+                LaunchedEffect(selected, scrolls) {
+                    if (selected && scrolls) reveal.bringIntoView()
+                }
                 ToggleButton(
                     checked = isSelected(index),
                     onCheckedChange = { onSelect(index) },
@@ -408,7 +439,7 @@ fun SegmentTabs(
                     },
                     contentPadding = ToggleButtonDefaults.contentPaddingFor(ToggleButtonDefaults.MinHeight),
                     modifier = Modifier
-                        .weight(1f)
+                        .then(if (scrolls) Modifier.bringIntoViewRequester(reveal) else Modifier.weight(1f))
                         .testTag(testTag(index))
                         .handCursor()
                         .semantics {

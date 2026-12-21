@@ -20,7 +20,8 @@ fun FortNotification.titleText(resources: Resources): String {
         NotificationType.Edited -> resources.getString(R.string.notifications_edited, name)
         NotificationType.PollEnded -> resources.getString(R.string.notifications_poll_ended)
         NotificationType.RoleAssigned -> resources.getString(R.string.notifications_role_assigned)
-        NotificationType.Achievement -> resources.getString(R.string.notifications_achievement)
+        NotificationType.Achievement -> achievementText(achievement)?.let { resources.getString(R.string.notifications_achievement_named, resources.getString(it.title)) }
+            ?: resources.getString(R.string.notifications_achievement)
         NotificationType.Login -> resources.getString(R.string.notifications_login)
         NotificationType.CreateToken -> resources.getString(R.string.notifications_create_token)
         NotificationType.ExportCompleted -> resources.getString(R.string.notifications_export_completed)
@@ -31,11 +32,15 @@ fun FortNotification.titleText(resources: Resources): String {
     }
 }
 
-fun FortNotification.previewText(): String? = notePreview ?: body
+fun FortNotification.achievementDescription(resources: Resources): String? =
+    achievementText(achievement)?.description?.let(resources::getString)
 
-fun FortNotification.bodyText(): String? = bodyWith(previewText())
+fun FortNotification.previewText(resources: Resources): String? = notePreview ?: body ?: achievementDescription(resources)
 
-fun FortNotification.systemBodyText(directBody: String): String? = bodyWith(if (isDirect) directBody else previewText())
+fun FortNotification.bodyText(): String? = bodyWith(notePreview ?: body)
+
+fun FortNotification.systemBodyText(directBody: String, fallback: String? = null): String? =
+    bodyWith(if (isDirect) directBody else notePreview ?: body ?: fallback)
 
 private fun FortNotification.bodyWith(preview: String?): String? {
     val emoji = reaction?.takeIf { type == NotificationType.Reaction }?.let(Reactions::shortText)

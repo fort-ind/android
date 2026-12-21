@@ -16,6 +16,8 @@ import com.fortind.zenith.media.CaptureMode
 import com.fortind.zenith.media.VideoOptions
 import com.fortind.zenith.notifications.DefaultNotificationCategories
 import com.fortind.zenith.notifications.NotificationCategory
+import com.fortind.zenith.timeline.FilterScope
+import com.fortind.zenith.timeline.TimelineFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -57,6 +59,8 @@ data class AppSettings(
     val inkTouchStopsAfterPen: Boolean = true,
     val drawingShape: SheetShape = SheetShape.Landscape,
     val drawingBackground: SheetBackground = SheetBackground.White,
+    val timelineFilters: Map<FilterScope, TimelineFilter> = emptyMap(),
+    val groupNotifications: Boolean = true,
 )
 
 interface SettingsStore {
@@ -78,6 +82,8 @@ interface SettingsStore {
     suspend fun setInkTouchStopsAfterPen(enabled: Boolean)
     suspend fun setDrawingShape(shape: SheetShape)
     suspend fun setDrawingBackground(background: SheetBackground)
+    suspend fun setTimelineFilter(scope: FilterScope, filter: TimelineFilter)
+    suspend fun setGroupNotifications(enabled: Boolean)
 }
 
 private val Context.settingsDataStore by preferencesDataStore(
@@ -126,8 +132,24 @@ class DataStoreSettingsStore(context: Context, scope: CoroutineScope) : Settings
             drawingBackground = prefs[DrawingBackgroundKey]
                 ?.let { saved -> SheetBackground.entries.firstOrNull { it.name == saved } }
                 ?: SheetBackground.White,
+            timelineFilters = prefs[TimelineFiltersKey].orEmpty().mapNotNull { entry ->
+                val scope = FilterScope.entries.firstOrNull { it.name == entry.substringBefore('=') } ?: return@mapNotNull null
+                scope to TimelineFilter.decode(entry.substringAfter('=', ""))
+            }.toMap(),
+            groupNotifications = prefs[GroupNotificationsKey] ?: true,
         )
     }.distinctUntilChanged().shareIn(scope, SharingStarted.Eagerly, replay = 1)
+
+    override suspend fun setTimelineFilter(scope: FilterScope, filter: TimelineFilter) {
+        dataStore.edit { prefs ->
+            val others = prefs[TimelineFiltersKey].orEmpty().filterNot { it.substringBefore('=') == scope.name }
+            prefs[TimelineFiltersKey] = others.toSet() + "${scope.name}=${filter.encode()}"
+        }
+    }
+
+    override suspend fun setGroupNotifications(enabled: Boolean) {
+        dataStore.edit { it[GroupNotificationsKey] = enabled }
+    }
 
     override suspend fun setInkDrawWithMouse(enabled: Boolean) {
         dataStore.edit { it[InkDrawWithMouseKey] = enabled }
@@ -231,5 +253,7 @@ class DataStoreSettingsStore(context: Context, scope: CoroutineScope) : Settings
         val InkTouchStopsAfterPenKey = booleanPreferencesKey("ink_touch_stops_after_pen")
         val DrawingShapeKey = stringPreferencesKey("drawing_shape")
         val DrawingBackgroundKey = stringPreferencesKey("drawing_background")
+        val TimelineFiltersKey = stringSetPreferencesKey("timeline_filters")
+        val GroupNotificationsKey = booleanPreferencesKey("group_notifications")
     }
 }

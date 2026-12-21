@@ -25,6 +25,7 @@ enum class TimelineKind(
     Home("/api/notes/timeline", "homeTimeline", requiresAuth = true, supportsPartial = true, supportsReplies = false),
     Following("/api/notes/following", null, requiresAuth = true, supportsPartial = false, supportsReplies = false, oneNotePerPerson = true),
     Local("/api/notes/local-timeline", "localTimeline", requiresAuth = false, supportsPartial = true, supportsReplies = true),
+    Social("/api/notes/hybrid-timeline", "hybridTimeline", requiresAuth = true, supportsPartial = true, supportsReplies = true),
     Global("/api/notes/global-timeline", "globalTimeline", requiresAuth = false, supportsPartial = false, supportsReplies = false),
     Lists("", null, requiresAuth = true, supportsPartial = false, supportsReplies = false),
 }
@@ -52,12 +53,21 @@ class TimelineUnavailableException(val kind: TimelineKind) : IOException("$kind 
 class TimelineSnapshot(val notes: List<Note>, val raw: String?)
 
 interface NotesApi {
-    suspend fun timeline(token: String?, kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int): List<Note>
+    suspend fun timeline(
+        token: String?,
+        kind: TimelineKind,
+        untilId: String?,
+        sinceId: String?,
+        limit: Int,
+        filter: TimelineFilter = TimelineFilter.Default,
+    ): List<Note>
 
-    suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int): TimelineSnapshot =
-        TimelineSnapshot(timeline(token, kind, untilId = null, sinceId = null, limit = limit), raw = null)
+    suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int, filter: TimelineFilter = TimelineFilter.Default): TimelineSnapshot =
+        TimelineSnapshot(timeline(token, kind, untilId = null, sinceId = null, limit = limit, filter = filter), raw = null)
 
     suspend fun show(token: String?, noteId: String): Note
+
+    suspend fun versions(token: String?, noteId: String): List<NoteVersion>
 
     suspend fun conversation(token: String?, noteId: String, limit: Int): List<Note>
 
@@ -103,9 +113,20 @@ interface NotesApi {
 
     suspend fun userNotes(token: String?, userId: String, tab: UserNotesTab, untilId: String?, limit: Int): List<Note>
 
-    suspend fun collectionNotes(token: String, collection: NoteCollection, untilId: String?, sinceId: String?, limit: Int): List<Note>
+    suspend fun collectionNotes(
+        token: String,
+        collection: NoteCollection,
+        untilId: String?,
+        sinceId: String?,
+        limit: Int,
+        filter: TimelineFilter = TimelineFilter.Default,
+    ): List<Note>
 
     suspend fun searchNotes(token: String, search: NoteSearch, untilId: String?, limit: Int): List<Note>
+
+    suspend fun featuredNotes(token: String?, userId: String, untilId: String?, limit: Int): List<Note>
+
+    suspend fun userReactions(token: String?, userId: String, untilId: String?, limit: Int): List<UserReaction>
 
     suspend fun notesByTag(token: String?, tag: String, untilId: String?, limit: Int): List<Note>
 }
@@ -118,30 +139,30 @@ class HttpNotesApi(private val http: FortHttp) : NotesApi {
         untilId: String?,
         sinceId: String?,
         limit: Int,
+        filter: TimelineFilter,
     ): List<Note> {
-        val notes = notes(kind.endpoint, timelineBody(token, kind, untilId, sinceId, limit)) { error -> timelineError(kind, error) }
+        val notes = notes(kind.endpoint, timelineBody(token, kind, untilId, sinceId, limit, filter)) { error -> timelineError(kind, error) }
         return if (sinceId != null && untilId == null) notes.sortedNewestFirst() else notes
     }
 
-    override suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int): TimelineSnapshot {
-        val body = timelineBody(token, kind, untilId = null, sinceId = null, limit = limit)
+    override suspend fun timelineSnapshot(token: String, kind: TimelineKind, limit: Int, filter: TimelineFilter): TimelineSnapshot {
+        val body = timelineBody(token, kind, untilId = null, sinceId = null, limit = limit, filter = filter)
         val (array, raw) = call({ error -> timelineError(kind, error) }) { http.postJsonArrayText(kind.endpoint, body) }
         val notes = withContext(Dispatchers.Default) { array.objects().mapNotNull { parseNote(it) } }
         return TimelineSnapshot(notes, raw)
     }
 
-    private fun timelineBody(token: String?, kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int): JSONObject {
+    private fun timelineBody(token: String?, kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int, filter: TimelineFilter): JSONObject {
         val body = request(token).put("limit", limit)
-        if (kind != TimelineKind.Following) body.put("withRenotes", true).put("withFiles", false)
+        FilterScope.of(kind)?.let { filter.putRequest(body, it) }
         if (kind.supportsPartial) body.put("allowPartial", true)
-        if (kind.supportsReplies) body.put("withReplies", false)
         untilId?.let { body.put("untilId", it) }
         sinceId?.let { body.put("sinceId", it) }
         return body
     }
 
     private fun timelineError(kind: TimelineKind, error: HttpStatusException): IOException? = when (error.apiErrorCode) {
-        ApiErrorCodes.LTL_DISABLED, ApiErrorCodes.GTL_DISABLED -> TimelineUnavailableException(kind)
+        ApiErrorCodes.LTL_DISABLED, ApiErrorCodes.GTL_DISABLED, ApiErrorCodes.STL_DISABLED -> TimelineUnavailableException(kind)
         else -> null
     }
 
@@ -151,13 +172,15 @@ class HttpNotesApi(private val http: FortHttp) : NotesApi {
         untilId: String?,
         sinceId: String?,
         limit: Int,
+        filter: TimelineFilter,
     ): List<Note> {
         val body = request(token).put("limit", limit)
         untilId?.let { body.put("untilId", it) }
         sinceId?.let { body.put("sinceId", it) }
         val notes = when (collection.kind) {
             CollectionKind.UserList -> {
-                body.put("listId", collection.id).put("withRenotes", true).put("withFiles", false).put("allowPartial", true)
+                filter.putRequest(body, FilterScope.List)
+                body.put("listId", collection.id).put("allowPartial", true)
                 notes("/api/notes/user-list-timeline", body)
             }
             CollectionKind.Antenna -> notes("/api/antennas/notes", body.put("antennaId", collection.id))
@@ -191,9 +214,27 @@ class HttpNotesApi(private val http: FortHttp) : NotesApi {
         return notes("/api/users/notes", body)
     }
 
+    override suspend fun featuredNotes(token: String?, userId: String, untilId: String?, limit: Int): List<Note> {
+        val body = request(token).put("userId", userId).put("limit", limit)
+        untilId?.let { body.put("untilId", it) }
+        return notes("/api/users/featured-notes", body)
+    }
+
+    override suspend fun userReactions(token: String?, userId: String, untilId: String?, limit: Int): List<UserReaction> {
+        val body = request(token).put("userId", userId).put("limit", limit)
+        untilId?.let { body.put("untilId", it) }
+        val array = call { http.postJsonArray("/api/users/reactions", body) }
+        return withContext(Dispatchers.Default) { array.objects().mapNotNull(::parseUserReaction) }
+    }
+
     override suspend fun show(token: String?, noteId: String): Note {
         val json = call { http.postJson("/api/notes/show", request(token).put("noteId", noteId)) }
         return withContext(Dispatchers.Default) { parseNote(json) } ?: throw IOException("Malformed note")
+    }
+
+    override suspend fun versions(token: String?, noteId: String): List<NoteVersion> {
+        val array = call { http.postJsonArray("/api/notes/versions", request(token).put("noteId", noteId)) }
+        return parseNoteVersions(array)
     }
 
     override suspend fun conversation(token: String?, noteId: String, limit: Int): List<Note> =

@@ -40,6 +40,11 @@ import com.fortind.zenith.timeline.UserNotesTab
 import com.fortind.zenith.timeline.NotesApiSource
 import com.fortind.zenith.timeline.Reactions
 import com.fortind.zenith.timeline.TimelineKind
+import com.fortind.zenith.timeline.FilterScope
+import com.fortind.zenith.timeline.NoteVersion
+import com.fortind.zenith.timeline.TimelineFilter
+import com.fortind.zenith.timeline.filterFor
+import com.fortind.zenith.settings.SettingsStore
 import com.fortind.zenith.timeline.SavedTimelineStore
 import com.fortind.zenith.timeline.TimelinePrefetch
 import com.fortind.zenith.timeline.TimelineSnapshot
@@ -89,6 +94,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -103,6 +109,8 @@ private class TimelinePage(
     val cursor: String?,
     val ended: Boolean,
 )
+
+private data class StreamTarget(val active: Boolean, val kind: TimelineKind, val collection: NoteCollection?, val filter: TimelineFilter)
 
 private sealed interface FeedAuth {
     data object Pending : FeedAuth
@@ -124,6 +132,7 @@ class FeedViewModel(
     private val windows: WindowLink = WindowLink.Alone,
     private val prefetch: TimelinePrefetch? = null,
     private val savedTimelines: SavedTimelineStore? = null,
+    private val settings: SettingsStore? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FeedUiState())
@@ -146,6 +155,7 @@ class FeedViewModel(
     private val active = MutableStateFlow(false)
     private val selected = MutableStateFlow(TimelineKind.Home)
     private val collection = MutableStateFlow<NoteCollection?>(null)
+    private val filters = MutableStateFlow<Map<FilterScope, TimelineFilter>>(emptyMap())
     private val visible = MutableStateFlow<Set<String>>(emptySet())
     private val atTop = TimelineKind.entries.associateWith { true }.toMutableMap()
     private val loadJobs = HashMap<TimelineKind, Job>()
@@ -206,6 +216,31 @@ class FeedViewModel(
             refreshAccountSettingsIfStale()
         }
     }
+
+    suspend fun noteVersions(noteId: String): List<NoteVersion> = api.versions(token, noteId)
+
+    fun setTimelineFilter(scope: FilterScope, filter: TimelineFilter) {
+        if (filters.value.filterFor(scope) == filter) return
+        filters.update { it + (scope to filter) }
+        _uiState.update { it.copy(filters = filters.value) }
+        viewModelScope.launch { settings?.setTimelineFilter(scope, filter) }
+        if (scope == FilterScope.Home) viewModelScope.launch { savedTimelines?.clear() }
+        TimelineKind.entries.filter { FilterScope.of(it, collection.value) == scope }.forEach(::reloadForNewFilter)
+    }
+
+    private fun reloadForNewFilter(kind: TimelineKind) {
+        if (kind == TimelineKind.Home && savedShown) return
+        atTop[kind] = true
+        val timeline = _uiState.value.timeline(kind)
+        when {
+            timeline.status == TimelineStatus.Loading -> loadFirstPage(kind)
+            timeline.status != TimelineStatus.Ready -> Unit
+            kind == selected.value -> reload(kind)
+            else -> updateTimeline(kind) { TimelineState() }
+        }
+    }
+
+    private fun filterOf(kind: TimelineKind): TimelineFilter = filters.value.filterFor(FilterScope.of(kind, collection.value))
 
     fun select(kind: TimelineKind) {
         if (auth == FeedAuth.Pending) return
@@ -1287,12 +1322,12 @@ class FeedViewModel(
 
     private suspend fun homeSnapshot(): TimelineSnapshot? {
         val signedIn = token ?: return null
-        return prefetch?.take(signedIn, TimelineKind.Home, PAGE_SIZE) ?: networkHomeSnapshot()
+        return prefetch?.take(signedIn, TimelineKind.Home, PAGE_SIZE, filterOf(TimelineKind.Home)) ?: networkHomeSnapshot()
     }
 
     private suspend fun networkHomeSnapshot(): TimelineSnapshot? {
         val signedIn = token ?: return null
-        return api.timelineSnapshot(signedIn, TimelineKind.Home, PAGE_SIZE)
+        return api.timelineSnapshot(signedIn, TimelineKind.Home, PAGE_SIZE, filterOf(TimelineKind.Home))
     }
 
     private fun saveHome(snapshot: TimelineSnapshot?, page: TimelinePage) {
@@ -1334,6 +1369,7 @@ class FeedViewModel(
             authResolved = next != FeedAuth.Pending,
             signedIn = signedIn,
             myUserId = (next as? FeedAuth.SignedIn)?.userId,
+            filters = filters.value,
             selected = initial,
             lists = TimelineKind.entries.associate { kind ->
                 NoteListKey.Timeline(kind) to TimelineState(status = if (kind.requiresAuth && !signedIn) TimelineStatus.SignInRequired else TimelineStatus.Idle)
@@ -1343,14 +1379,18 @@ class FeedViewModel(
     }
 
     private suspend fun serve() {
+        settings?.let { store -> loadStoredFilters(store.settings.first().timelineFilters) }
         loadFirstPage(selected.value)
         coroutineScope {
             launch { watchWordMutes() }
             launch { watchPinned() }
+            launch { watchQuotePolicy() }
             launch {
-                combine(active, selected, collection) { isActive, kind, chosen -> Triple(isActive, kind, chosen) }
+                combine(active, selected, collection, filters) { isActive, kind, chosen, _ -> StreamTarget(isActive, kind, chosen, filterOf(kind)) }
                     .distinctUntilChanged()
-                    .collectLatest { (isActive, kind, chosen) -> if (isActive && canStream(kind, chosen)) listen(kind, chosen) }
+                    .collectLatest { target ->
+                        if (target.active && canStream(target.kind, target.collection)) listen(target.kind, target.collection, target.filter)
+                    }
             }
             launch {
                 active.collectLatest { isActive ->
@@ -1371,8 +1411,18 @@ class FeedViewModel(
     }.distinctUntilChanged()) { shown, thread -> (shown + thread).take(MAX_CAPTURED).toSet() }
         .distinctUntilChanged()
 
-    private suspend fun listen(kind: TimelineKind, chosen: NoteCollection?) {
-        val events = if (kind == TimelineKind.Lists) stream.collectionEvents(requireNotNull(token), requireNotNull(chosen)) else stream.events(token, kind)
+    private fun loadStoredFilters(stored: Map<FilterScope, TimelineFilter>) {
+        if (stored == filters.value) return
+        filters.value = stored
+        _uiState.update { it.copy(filters = stored) }
+    }
+
+    private suspend fun listen(kind: TimelineKind, chosen: NoteCollection?, filter: TimelineFilter) {
+        val events = if (kind == TimelineKind.Lists) {
+            stream.collectionEvents(requireNotNull(token), requireNotNull(chosen), filter)
+        } else {
+            stream.events(token, kind, filter)
+        }
         events.collect { event ->
             when (event) {
                 TimelineStreamEvent.Connected -> {
@@ -1383,7 +1433,7 @@ class FeedViewModel(
                         else -> catchUp(kind, toTop = false)
                     }
                 }
-                is TimelineStreamEvent.Posted -> onPosted(kind, event.note)
+                is TimelineStreamEvent.Posted -> if (filter.accepts(FilterScope.of(kind, chosen) ?: FilterScope.List, event.note)) onPosted(kind, event.note)
             }
         }
     }
@@ -1416,10 +1466,11 @@ class FeedViewModel(
     }
 
     private suspend fun rawTimeline(kind: TimelineKind, untilId: String?, sinceId: String?, limit: Int): List<Note> {
-        if (kind != TimelineKind.Lists) return api.timeline(token, kind, untilId = untilId, sinceId = sinceId, limit = limit)
+        val filter = filterOf(kind)
+        if (kind != TimelineKind.Lists) return api.timeline(token, kind, untilId = untilId, sinceId = sinceId, limit = limit, filter = filter)
         val signedIn = token ?: return emptyList()
         val chosen = collection.value ?: return emptyList()
-        return api.collectionNotes(signedIn, chosen, untilId, sinceId, limit)
+        return api.collectionNotes(signedIn, chosen, untilId, sinceId, limit, filter)
     }
 
     private suspend fun fetchTimeline(kind: TimelineKind, untilId: String?, firstPage: List<Note>? = null): TimelinePage {
@@ -1451,6 +1502,12 @@ class FeedViewModel(
         session.state.map { state -> (state as? SessionState.SignedIn)?.user?.pinnedNoteIds.orEmpty().toSet() }
             .distinctUntilChanged()
             .collect { ids -> _uiState.update { it.copy(pinned = ids) } }
+    }
+
+    private suspend fun watchQuotePolicy() {
+        session.state.map { state -> (state as? SessionState.SignedIn)?.user?.rejectQuotes != true }
+            .distinctUntilChanged()
+            .collect { allowed -> _uiState.update { it.copy(canQuote = allowed) } }
     }
 
     private suspend fun watchWordMutes() {
@@ -1772,6 +1829,7 @@ class FeedViewModel(
                     windows = windowLink(app.container.windowEvents),
                     prefetch = app.container.timelinePrefetch,
                     savedTimelines = app.container.savedTimelines,
+                    settings = app.container.settingsStore,
                 )
             }
         }

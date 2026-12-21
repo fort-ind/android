@@ -73,6 +73,14 @@ class FakeNotificationsApi : NotificationsApi {
     val fetchTokens = CopyOnWriteArrayList<String>()
     val fetchTypes = CopyOnWriteArrayList<List<NotificationType>?>()
     val markAllReadTokens = CopyOnWriteArrayList<String>()
+    val flushTokens = CopyOnWriteArrayList<String>()
+    @Volatile var flushFailure: IOException? = null
+
+    override suspend fun flush(token: String) {
+        flushFailure?.let { throw it }
+        flushTokens += token
+        items = emptyList()
+    }
     val followResponses = CopyOnWriteArrayList<Pair<String, Boolean>>()
 
     override suspend fun fetch(

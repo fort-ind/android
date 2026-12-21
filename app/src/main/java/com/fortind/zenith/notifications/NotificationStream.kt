@@ -14,6 +14,8 @@ sealed interface NotificationStreamEvent {
     data class Received(val notification: FortNotification) : NotificationStreamEvent
 
     data object AllRead : NotificationStreamEvent
+
+    data object Flushed : NotificationStreamEvent
 }
 
 interface NotificationStream {
@@ -23,6 +25,7 @@ interface NotificationStream {
 fun parseMainChannelEvent(type: String, body: JSONObject?): NotificationStreamEvent? = when (type) {
     "notification" -> body?.let(::parseNotification)?.let(NotificationStreamEvent::Received)
     "readAllNotifications" -> NotificationStreamEvent.AllRead
+    "notificationFlushed" -> NotificationStreamEvent.Flushed
     else -> null
 }
 

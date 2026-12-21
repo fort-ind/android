@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -48,6 +49,68 @@ fun ConfirmFollowChangeDialog(state: FollowState, person: NoteUser, environment:
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.note_dialog_cancel)) } },
     )
 }
+
+@Composable
+fun ConfirmRemoveFollowerDialog(person: NoteUser, environment: NoteEnvironment, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { PersonNameSentence(R.string.person_remove_follower_title, person, environment) },
+        text = { Text(stringResource(R.string.person_remove_follower_body)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.person_remove_follower_confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.note_dialog_cancel)) } },
+    )
+}
+
+@Composable
+fun MemoDialog(person: NoteUser, environment: NoteEnvironment, initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(initial) }
+    val used = text.codePointCount(0, text.length)
+    val canSave = used <= MEMO_LIMIT && text.trim() != initial.trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { PersonNameSentence(R.string.person_memo_title, person, environment) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.person_memo_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(stringResource(R.string.person_memo_label)) },
+                    supportingText = { Text(stringResource(R.string.report_counter, used, MEMO_LIMIT)) },
+                    isError = used > MEMO_LIMIT,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp)
+                        .padding(top = 4.dp)
+                        .focusRequester(rememberInitialFocus())
+                        .testTag("person:memo")
+                        .onPreviewKeyEvent { event ->
+                            if (canSave && event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.Enter) {
+                                onSave(text)
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text) }, enabled = canSave) { Text(stringResource(R.string.person_memo_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.note_dialog_cancel)) } },
+    )
+}
+
+const val MEMO_LIMIT = 2048
 
 @Composable
 fun ConfirmUnblockDialog(person: NoteUser, environment: NoteEnvironment, onConfirm: () -> Unit, onDismiss: () -> Unit) {

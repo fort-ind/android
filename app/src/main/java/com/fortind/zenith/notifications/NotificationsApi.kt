@@ -18,6 +18,8 @@ interface NotificationsApi {
 
     suspend fun markAllAsRead(token: String)
 
+    suspend fun flush(token: String)
+
     suspend fun respondToFollowRequest(token: String, userId: String, accept: Boolean): RequestAnswerResult
 }
 
@@ -51,6 +53,10 @@ class HttpNotificationsApi(private val http: FortHttp) : NotificationsApi {
 
     override suspend fun markAllAsRead(token: String) {
         translatingAuthErrors { http.postDiscardingResponse("/api/notifications/mark-all-as-read", JSONObject().put("i", token)) }
+    }
+
+    override suspend fun flush(token: String) {
+        translatingAuthErrors { http.postDiscardingResponse("/api/notifications/flush", JSONObject().put("i", token)) }
     }
 
     override suspend fun respondToFollowRequest(token: String, userId: String, accept: Boolean): RequestAnswerResult {

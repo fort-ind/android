@@ -42,7 +42,7 @@ sealed interface AppRoute {
     fun encode(): String
 
     val isDetailPage: Boolean
-        get() = this is Thread || this is Person || this is PersonHandle || this is FollowList || this is Tag || this is Search || this is Hashtags || this is Scheduled
+        get() = this is Thread || this is Person || this is PersonHandle || this is FollowList || this is Tag || this is Search || this is Hashtags || this is Scheduled || this is Announcements
 
     val isListPane: Boolean
         get() = this is Home || this is Notifications || this is Profile || this is Person || this is PersonHandle || this is Tag || this is Search
@@ -87,8 +87,8 @@ sealed interface AppRoute {
         override fun encode() = "$TAG_PREFIX$tag"
     }
 
-    data class Search(val query: String) : AppRoute {
-        override fun encode() = "$SEARCH_PREFIX$query"
+    data class Search(val query: String, val people: Boolean = false) : AppRoute {
+        override fun encode() = if (people) "$PEOPLE_SEARCH_PREFIX$query" else "$SEARCH_PREFIX$query"
     }
 
     data object Hashtags : AppRoute {
@@ -99,9 +99,14 @@ sealed interface AppRoute {
         override fun encode() = "scheduled"
     }
 
+    data object Announcements : AppRoute {
+        override fun encode() = "announcements"
+    }
+
     companion object {
         private const val TAG_PREFIX = "tag:"
         private const val SEARCH_PREFIX = "search:"
+        private const val PEOPLE_SEARCH_PREFIX = "searchpeople:"
         private const val THREAD_PREFIX = "thread:"
         private const val PERSON_PREFIX = "person:"
         private const val HANDLE_PREFIX = "handle:"
@@ -120,8 +125,11 @@ sealed interface AppRoute {
             encoded == "settings:edit" -> Settings(openEditProfile = true)
             encoded == "hashtags" -> Hashtags
             encoded == "scheduled" -> Scheduled
+            encoded == "announcements" -> Announcements
             encoded.startsWith(TAG_PREFIX) -> encoded.removePrefix(TAG_PREFIX).takeIf(String::isNotEmpty)?.let(::Tag)
-            encoded.startsWith(SEARCH_PREFIX) -> encoded.removePrefix(SEARCH_PREFIX).takeIf(String::isNotEmpty)?.let(::Search)
+            encoded.startsWith(SEARCH_PREFIX) -> encoded.removePrefix(SEARCH_PREFIX).takeIf(String::isNotEmpty)?.let { Search(it) }
+            encoded.startsWith(PEOPLE_SEARCH_PREFIX) ->
+                encoded.removePrefix(PEOPLE_SEARCH_PREFIX).takeIf(String::isNotEmpty)?.let { Search(it, people = true) }
             encoded.startsWith(THREAD_PREFIX) -> encoded.removePrefix(THREAD_PREFIX).takeIf(::isValidNoteId)?.let(::Thread)
             encoded.startsWith(PERSON_PREFIX) -> encoded.removePrefix(PERSON_PREFIX).takeIf(::isValidNoteId)?.let(::Person)
             encoded.startsWith(HANDLE_PREFIX) -> Handle.matchEntire(encoded.removePrefix(HANDLE_PREFIX))?.let { match ->

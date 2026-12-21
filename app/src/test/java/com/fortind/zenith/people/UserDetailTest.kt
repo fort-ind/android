@@ -1,5 +1,6 @@
 package com.fortind.zenith.people
 
+import com.fortind.zenith.timeline.OnlineStatus
 import com.fortind.zenith.account.REPORT_MAX_CODE_POINTS
 import com.fortind.zenith.account.reportNotePrefix
 import com.fortind.zenith.account.reportTextLimit
@@ -65,6 +66,44 @@ class UserDetailTest {
         assertFalse(parsed.isFollowing)
         assertFalse(parsed.hasMoved)
         assertEquals(ListVisibility.Unspecified, parsed.followersVisibility)
+    }
+
+    @Test
+    fun followOptionsMemoVerifiedLinksAndPresenceAreRead() {
+        val parsed = requireNotNull(
+            parseUserDetail(
+                JSONObject(
+                    """
+                    {"id":"u","username":"a","memo":"met at the meetup","notify":"normal","withReplies":true,
+                     "publicReactions":true,"onlineStatus":"active","verifiedLinks":["https://a.example"],
+                     "fields":[{"name":"site","value":"https://a.example"},{"name":"other","value":"https://b.example"}]}
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        assertEquals("met at the meetup", parsed.memo)
+        assertTrue(parsed.notifyOnPosts)
+        assertTrue(parsed.followsWithReplies)
+        assertTrue(parsed.publicReactions)
+        assertEquals(OnlineStatus.Active, parsed.user.onlineStatus)
+        assertEquals(listOf(true, false), parsed.fields.map(parsed::isVerified))
+    }
+
+    @Test
+    fun aBlankMemoAndAnUnknownPresenceReadAsNone() {
+        val parsed = requireNotNull(parseUserDetail(JSONObject("""{"id":"u","username":"a","memo":"  ","notify":"none","onlineStatus":"unknown"}""")))
+        assertNull(parsed.memo)
+        assertFalse(parsed.notifyOnPosts)
+        assertEquals(OnlineStatus.Unknown, parsed.user.onlineStatus)
+    }
+
+    @Test
+    fun achievementsAreNewestFirstAndNamelessOnesDropped() {
+        val parsed = parseUserAchievements(
+            org.json.JSONArray("""[{"name":"notes1","unlockedAt":100},{"name":"","unlockedAt":300},{"name":"login3","unlockedAt":200}]"""),
+        )
+        assertEquals(listOf("login3", "notes1"), parsed.map { it.id })
     }
 
     @Test

@@ -86,6 +86,9 @@ import com.fortind.zenith.ZenithApplication
 import com.fortind.zenith.shortcuts.LauncherShortcut
 import com.fortind.zenith.discovery.SearchIntent
 import com.fortind.zenith.discovery.searchIntent
+import com.fortind.zenith.discovery.searchesPeople
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.TravelExplore
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.ui.Avatar
 import com.fortind.zenith.ui.pointerHover
@@ -97,6 +100,8 @@ class SearchActions(
     val openPerson: (NoteUser) -> Unit,
     val openHandle: (String, String?) -> Unit,
     val openNotes: (String) -> Unit,
+    val openPeople: (String) -> Unit,
+    val lookup: (String) -> Unit,
     val logIn: () -> Unit,
     val people: PeopleActions,
 )
@@ -128,7 +133,8 @@ fun rememberSearchInput(
                     },
                 onSearch = { submitted ->
                     val intent = searchIntent(submitted, signedIn)
-                    if (intent != null && intent != SearchIntent.SignInNeeded) {
+                    val query = submitted.trim()
+                    if (intent != null) {
                         scope.launch {
                             state.snapTo(0f)
                             text.clearText()
@@ -136,7 +142,8 @@ fun rememberSearchInput(
                                 is SearchIntent.Tag -> actions.openTag(intent.tag)
                                 is SearchIntent.Person -> actions.openHandle(intent.username, intent.host)
                                 is SearchIntent.Notes -> actions.openNotes(intent.query)
-                                SearchIntent.SignInNeeded -> Unit
+                                is SearchIntent.Link -> actions.lookup(intent.uri)
+                                SearchIntent.SignInNeeded -> actions.openPeople(query)
                             }
                         }
                     }
@@ -324,6 +331,15 @@ private fun SearchContent(
                     onClick = { pick { actions.openHandle(intent.username, intent.host) } },
                 )
             }
+            is SearchIntent.Link -> item(key = "link", contentType = "row") {
+                SearchRow(
+                    headline = stringResource(R.string.search_open_link),
+                    supporting = intent.uri,
+                    leading = { Icon(Icons.Default.TravelExplore, contentDescription = null) },
+                    onClick = { pick { actions.lookup(intent.uri) } },
+                    modifier = Modifier.testTag("search:link"),
+                )
+            }
             SearchIntent.SignInNeeded -> item(key = "guest", contentType = "row") {
                 SearchRow(
                     headline = stringResource(R.string.search_sign_in),
@@ -332,6 +348,16 @@ private fun SearchContent(
                 )
             }
             null -> Unit
+        }
+        if (searchesPeople(searchIntent(query, signedIn))) {
+            item(key = "people", contentType = "row") {
+                SearchRow(
+                    headline = stringResource(R.string.search_people_for, query),
+                    leading = { Icon(Icons.Default.PersonSearch, contentDescription = null) },
+                    onClick = { pick { actions.openPeople(query) } },
+                    modifier = Modifier.testTag("search:people"),
+                )
+            }
         }
         val suggestions = state.suggestions.takeIf { it.query == query }
         items(suggestions?.tags.orEmpty(), key = { "tag:$it" }, contentType = { "tag" }) { tag ->

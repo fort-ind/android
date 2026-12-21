@@ -84,6 +84,19 @@ class DiscoveryParsingTest {
     }
 
     @Test
+    fun aLinkIsLookedUpAndPlainTextAlsoSearchesPeople() {
+        val link = "https://example.social/@alex/110000000000000000"
+        assertEquals(SearchIntent.Link(link), searchIntent(" $link ", signedIn = true))
+        assertEquals(SearchIntent.SignInNeeded, searchIntent(link, signedIn = false))
+        assertEquals(SearchIntent.Notes("http://plain"), searchIntent("http://plain", signedIn = true))
+        assertEquals(SearchIntent.Notes("https://two words"), searchIntent("https://two words", signedIn = true))
+        assertTrue(searchesPeople(searchIntent("alex", signedIn = true)))
+        assertTrue(searchesPeople(searchIntent("alex", signedIn = false)))
+        assertFalse(searchesPeople(searchIntent("@alex", signedIn = true)))
+        assertFalse(searchesPeople(searchIntent(link, signedIn = true)))
+    }
+
+    @Test
     fun onlyThisInstancesTagLinksOpenInTheApp() {
         assertEquals("linux", parseTagLink("https://social.fort1nd.com/tags/linux"))
         assertEquals("日本語", parseTagLink("https://social.fort1nd.com/tags/%E6%97%A5%E6%9C%AC%E8%AA%9E"))

@@ -22,6 +22,18 @@ class NoteListKeyTest {
     }
 
     @Test
+    fun aReactionsPageMarksEachNoteAndPagesByTheReactionId() = runTest {
+        val api = FakeNotesApi()
+        api.reactions += UserReaction("r1", "👍", testNote("n1"))
+        api.reactions += UserReaction("r2", ":blob@.:", testNote("n2"))
+
+        val page = NotesApiSource(api).page(null, NoteListKey.UserReactions("u"), cursor = null, limit = 30)
+
+        assertEquals("r2", page.nextCursor)
+        assertEquals(listOf("👍", ":blob@.:"), page.notes.map { it.reactedWith })
+    }
+
+    @Test
     fun aTimelinePageCursorIsTheLastNote() = runTest {
         val api = FakeNotesApi()
         api.timelines[TimelineKind.Home] = listOf(testNote("n2"), testNote("n1"))

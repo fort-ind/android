@@ -13,15 +13,15 @@ class TimelinePrefetch(
     private val scope: CoroutineScope,
     private val maxAgeMs: Long = MAX_AGE_MS,
 ) {
-    private class Fetch(val token: String, val kind: TimelineKind, val limit: Int, val page: Deferred<TimelineSnapshot>)
+    private class Fetch(val token: String, val kind: TimelineKind, val limit: Int, val filter: TimelineFilter, val page: Deferred<TimelineSnapshot>)
 
     private class Saved(val token: String, val page: SavedTimeline)
 
     private val pending = AtomicReference<Fetch?>(null)
     private val saved = AtomicReference<Saved?>(null)
 
-    fun start(token: String, kind: TimelineKind, limit: Int) {
-        val fetch = Fetch(token, kind, limit, scope.async { api.timelineSnapshot(token, kind, limit) })
+    fun start(token: String, kind: TimelineKind, limit: Int, filter: TimelineFilter = TimelineFilter.Default) {
+        val fetch = Fetch(token, kind, limit, filter, scope.async { api.timelineSnapshot(token, kind, limit, filter) })
         pending.getAndSet(fetch)?.page?.cancel()
         scope.launch {
             delay(maxAgeMs)
@@ -29,9 +29,9 @@ class TimelinePrefetch(
         }
     }
 
-    suspend fun take(token: String, kind: TimelineKind, limit: Int): TimelineSnapshot? {
+    suspend fun take(token: String, kind: TimelineKind, limit: Int, filter: TimelineFilter = TimelineFilter.Default): TimelineSnapshot? {
         val fetch = pending.getAndSet(null) ?: return null
-        if (fetch.token != token || fetch.kind != kind || fetch.limit != limit) {
+        if (fetch.token != token || fetch.kind != kind || fetch.limit != limit || fetch.filter != filter) {
             fetch.page.cancel()
             return null
         }

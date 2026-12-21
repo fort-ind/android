@@ -30,6 +30,7 @@ data class CurrentUser(
     val settings: AccountSettings = AccountSettings(),
     val pinnedNoteIds: List<String> = emptyList(),
     val scheduleNoteMax: Int? = null,
+    val rejectQuotes: Boolean = false,
 ) {
     val displayName: String = plainDisplayName(name, username)
 
@@ -62,6 +63,7 @@ fun parseCurrentUser(json: JSONObject): CurrentUser {
         settings = parseAccountSettings(json),
         pinnedNoteIds = json.optJSONArray("pinnedNoteIds")?.strings().orEmpty(),
         scheduleNoteMax = json.optJSONObject("policies")?.optIntOrNull("scheduleNoteMax")?.takeIf { it > 0 },
+        rejectQuotes = json.optBoolean("rejectQuotes"),
     )
 }
 

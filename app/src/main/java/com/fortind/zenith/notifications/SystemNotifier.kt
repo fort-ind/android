@@ -135,7 +135,7 @@ class AndroidSystemNotifier(private val context: Context) : SystemNotifier {
 
     private fun post(notification: FortNotification, avatar: Bitmap?, actions: Set<QuickAction>) {
         val resources = context.resources
-        val text = notification.systemBodyText(context.getString(R.string.notifications_direct_body))
+        val text = notification.systemBodyText(context.getString(R.string.notifications_direct_body), notification.achievementDescription(resources))
         val category = notification.type.category()
         val builder = NotificationCompat.Builder(context, category.channelId)
             .alertAs(category)

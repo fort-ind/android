@@ -5,6 +5,9 @@
 
 package com.fortind.zenith.ui.home
 
+import com.fortind.zenith.timeline.FilterScope
+import com.fortind.zenith.timeline.filterFor
+import com.fortind.zenith.ui.feed.TimelineFilterButton
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.ui.graphics.graphicsLayer
@@ -25,6 +28,7 @@ import com.fortind.zenith.ui.discovery.CollapsedSearchField
 import com.fortind.zenith.ui.discovery.CompactSearchFieldHeight
 import com.fortind.zenith.ui.discovery.CollectionsEmptyPane
 import com.fortind.zenith.ui.discovery.SearchActions
+import com.fortind.zenith.ui.discovery.rememberLinkLookup
 import com.fortind.zenith.ui.discovery.SearchOverlay
 import com.fortind.zenith.ui.discovery.rememberSearchInput
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -145,6 +149,7 @@ fun HomeScreen(
     onBrowseGames: () -> Unit,
     onSeeAllFavorites: () -> Unit,
     onOpenSearch: (String) -> Unit,
+    onOpenPeopleSearch: (String) -> Unit,
     onOpenTag: (String) -> Unit,
     onOpenHandle: (String, String?) -> Unit,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
@@ -163,6 +168,7 @@ fun HomeScreen(
         onUndo = viewModel::undoFavorite,
         onShown = viewModel::favoriteNoticeShown,
     )
+    val lookup = rememberLinkLookup(ui)
     FeedPane(
         feed = feed,
         listStates = ui.listStates,
@@ -174,8 +180,10 @@ fun HomeScreen(
         onCompose = ui.startNewPost,
         showComposeButton = showComposeButton,
         ui = ui,
-        searchActions = remember(ui, onOpenSearch, onOpenTag, onOpenHandle) {
+        searchActions = remember(ui, onOpenSearch, onOpenPeopleSearch, onOpenTag, onOpenHandle, lookup) {
             SearchActions(
+                openPeople = onOpenPeopleSearch,
+                lookup = lookup,
                 openTag = onOpenTag,
                 openPerson = ui.callbacks.openProfile,
                 openHandle = onOpenHandle,
@@ -229,6 +237,7 @@ private fun availableTimelines(local: Boolean, global: Boolean): Set<TimelineKin
     add(TimelineKind.Home)
     add(TimelineKind.Following)
     if (local) add(TimelineKind.Local)
+    if (local) add(TimelineKind.Social)
     if (global) add(TimelineKind.Global)
     add(TimelineKind.Lists)
 }
@@ -278,6 +287,14 @@ private fun FeedPane(
         if (onLists) ui.collections.load()
     }
     val selected = feed.selected
+    val filterScope = if (feed.signedIn || !selected.requiresAuth) FilterScope.of(selected, chosenCollection) else null
+    val filterButton: @Composable () -> Unit = {
+        TimelineFilterButton(
+            scope = filterScope,
+            filter = feed.filters.filterFor(filterScope),
+            onChange = feedViewModel::setTimelineFilter,
+        )
+    }
     val timeline = feed.current
     val scopesOutdated by feedViewModel.scopesOutdated.collectAsStateWithLifecycle(initialValue = false)
     val listCallbacks = remember(feedViewModel) {
@@ -334,7 +351,8 @@ private fun FeedPane(
                     )
                 },
                 trailing = {
-                    Box(Modifier.systemGestureExclusion()) {
+                    Row(Modifier.systemGestureExclusion()) {
+                        filterButton()
                         TooltipIconButton(
                             label = stringResource(R.string.feed_refresh),
                             icon = Icons.Default.Refresh,
@@ -370,6 +388,7 @@ private fun FeedPane(
                                         .weight(1f)
                                         .onSizeChanged { searchWidth = with(density) { it.width.toDp() } },
                                 )
+                                filterButton()
                                 TooltipIconButton(
                                     label = stringResource(R.string.feed_refresh),
                                     icon = Icons.Default.Refresh,

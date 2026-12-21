@@ -21,12 +21,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -46,6 +48,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -58,6 +64,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -72,6 +79,10 @@ import com.fortind.zenith.people.followState
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.ui.contextMenuTrigger
 import com.fortind.zenith.ui.feed.NoteEnvironment
+import com.fortind.zenith.ui.feed.InstanceTickerChip
+import com.fortind.zenith.ui.feed.showsTicker
+import com.fortind.zenith.ui.presenceDot
+import com.fortind.zenith.ui.labelRes
 import com.fortind.zenith.ui.feed.PersonNameSentence
 import com.fortind.zenith.ui.feed.TooltipIconButton
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
@@ -148,12 +159,13 @@ fun PersonHeader(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (user.showsTicker()) InstanceTickerChip(user, modifier = Modifier.padding(top = 4.dp), iconSize = 16.dp)
             }
             if (detail != null) {
                 PersonTags(detail)
                 if (own != null) OwnActions(own)
                 PersonCounts(detail, environment.myUserId, pending.takeIf { own != null }, onOpenList)
-                PersonAboutContent(detail, environment)
+                PersonAboutContent(detail, environment, onAchievements = { actions.showAchievements(detail) })
             }
         }
         contextOffset?.let { offset ->
@@ -315,7 +327,29 @@ fun PersonMenuItems(
     item(stringResource(R.string.person_menu_copy_link), false) { actions.copyLink(user) }
     item(stringResource(R.string.person_menu_share), false) { actions.share(user) }
     if (signedIn && detail != null && user.id != myUserId) {
+        if (detail.isFollowing) {
+            CheckMenuItem(
+                label = stringResource(R.string.person_menu_notify),
+                checked = detail.notifyOnPosts,
+                onToggle = { actions.followOptions(detail, it, null) },
+                modifier = Modifier.testTag("person:menu:notify"),
+            )
+            CheckMenuItem(
+                label = stringResource(R.string.person_menu_with_replies),
+                supporting = stringResource(R.string.person_menu_with_replies_hint),
+                checked = detail.followsWithReplies,
+                onToggle = { actions.followOptions(detail, null, it) },
+                modifier = Modifier.testTag("person:menu:replies"),
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        }
+        item(stringResource(if (detail.memo == null) R.string.person_menu_add_memo else R.string.person_menu_edit_memo), false) {
+            actions.editMemo(detail)
+        }
         item(stringResource(R.string.person_menu_add_to_list), false) { actions.addToList(user) }
+        if (detail.isFollowed) {
+            named(R.string.person_menu_remove_follower, true) { actions.removeFollower(detail) }
+        }
         if (detail.isMuted) {
             named(R.string.person_menu_unmute, false) { actions.moderate(detail, ModerationAction.Unmute) }
         } else {
@@ -333,6 +367,26 @@ fun PersonMenuItems(
         }
         named(R.string.person_menu_report, true) { actions.report(detail) }
     }
+}
+
+@Composable
+private fun CheckMenuItem(label: String, checked: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier, supporting: String? = null) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(label)
+                supporting?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        },
+        leadingIcon = {
+            if (checked) Icon(Icons.Filled.Check, contentDescription = null) else Spacer(Modifier.size(24.dp))
+        },
+        onClick = { onToggle(!checked) },
+        modifier = modifier.semantics {
+            role = Role.Checkbox
+            toggleableState = ToggleableState(checked)
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -519,8 +573,11 @@ private fun PersonAvatar(user: NoteUser, modifier: Modifier = Modifier) {
         start = MaterialShapes.Circle,
     )
     val description = stringResource(R.string.person_avatar_description, user.displayName)
+    val presence = user.onlineStatus.labelRes()?.let { stringResource(it) }
     Box(
         modifier = modifier
+            .presenceDot(user.onlineStatus, ring = MaterialTheme.colorScheme.background, diameter = 18.dp)
+            .semantics { if (presence != null) stateDescription = presence }
             .size(AvatarSize + AvatarRing * 2)
             .clip(shape)
             .background(MaterialTheme.colorScheme.background),

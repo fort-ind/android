@@ -16,6 +16,10 @@ interface FollowApi {
     suspend fun cancelRequest(token: String, userId: String)
 
     suspend fun answerRequest(token: String, userId: String, accept: Boolean): RequestAnswerResult
+
+    suspend fun updateFollow(token: String, userId: String, notifyOnPosts: Boolean? = null, withReplies: Boolean? = null)
+
+    suspend fun removeFollower(token: String, userId: String)
 }
 
 class HttpFollowApi(private val http: FortHttp) : FollowApi {
@@ -38,6 +42,20 @@ class HttpFollowApi(private val http: FortHttp) : FollowApi {
             if (e.apiErrorCode == ApiErrorCodes.NO_FOLLOW_REQUEST) RequestAnswerResult.Gone else throw translateAuthError(e)
         }
     }
+
+    override suspend fun updateFollow(token: String, userId: String, notifyOnPosts: Boolean?, withReplies: Boolean?) {
+        val body = body(token, userId)
+        notifyOnPosts?.let { body.put("notify", if (it) "normal" else "none") }
+        withReplies?.let { body.put("withReplies", it) }
+        try {
+            http.postDiscardingResponse("/api/following/update", body)
+        } catch (e: HttpStatusException) {
+            throw translateAuthError(e)
+        }
+    }
+
+    override suspend fun removeFollower(token: String, userId: String) =
+        send("/api/following/invalidate", token, userId, ApiErrorCodes.NOT_FOLLOWING)
 
     private suspend fun send(path: String, token: String, userId: String, alreadyDone: String) {
         try {

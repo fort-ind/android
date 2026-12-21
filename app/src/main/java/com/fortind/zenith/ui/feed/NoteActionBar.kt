@@ -353,15 +353,17 @@ private fun RenoteMenuContent(
             modifier = Modifier.testTag("renote:${visibility.name}"),
         )
     }
-    HorizontalDivider()
-    DropdownMenuItem(
-        text = { Text(labels.quote) },
-        leadingIcon = { Icon(Icons.Default.FormatQuote, contentDescription = null) },
-        onClick = {
-            dismiss()
-            callbacks.quote(note)
-        },
-    )
+    if (environment.canQuote) {
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(labels.quote) },
+            leadingIcon = { Icon(Icons.Default.FormatQuote, contentDescription = null) },
+            onClick = {
+                dismiss()
+                callbacks.quote(note)
+            },
+        )
+    }
     if (renoted) {
         DropdownMenuItem(
             text = { Text(labels.unrenote) },

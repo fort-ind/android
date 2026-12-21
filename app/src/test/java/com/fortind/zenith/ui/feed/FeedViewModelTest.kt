@@ -40,6 +40,11 @@ import com.fortind.zenith.timeline.UserNotesTab
 import com.fortind.zenith.timeline.Poll
 import com.fortind.zenith.timeline.PollChoice
 import com.fortind.zenith.timeline.TimelineKind
+import com.fortind.zenith.timeline.FilterScope
+import com.fortind.zenith.timeline.TimelineFilter
+import com.fortind.zenith.timeline.TimelineOption
+import com.fortind.zenith.settings.FakeSettingsStore
+import com.fortind.zenith.settings.AppSettings
 import com.fortind.zenith.timeline.TimelinePrefetch
 import com.fortind.zenith.timeline.TimelineStreamEvent
 import com.fortind.zenith.timeline.TimelineUnavailableException
@@ -141,6 +146,7 @@ class FeedViewModelTest {
         val moderation = FakeModerationApi()
         val prefetch = prefetchScope?.let { TimelinePrefetch(api, it) }
         val saved = FakeSavedTimelineStore()
+        val settingsStore = FakeSettingsStore()
         val viewModelCreated = lazy {
             FeedViewModel(
                 session,
@@ -156,6 +162,7 @@ class FeedViewModelTest {
                 windows = windows,
                 prefetch = prefetch,
                 savedTimelines = saved,
+                settings = settingsStore,
             )
         }
         val viewModel by viewModelCreated
@@ -203,6 +210,67 @@ class FeedViewModelTest {
     private fun newestFirst(count: Int) = (count downTo 1).map { testNote("n$it") }
 
     private fun FeedViewModel.homeIds() = uiState.value.timeline(TimelineKind.Home).items.map { it.id }
+
+    @Test
+    fun aStoredFilterShapesTheFirstPageAndTheStream() = runTest {
+        val f = fixture()
+        val mediaOnly = TimelineFilter.Default.with(TimelineOption.MediaOnly, true)
+        f.settingsStore.setTimelineFilter(FilterScope.Home, mediaOnly)
+        f.api.timelines[TimelineKind.Home] = page(1)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        assertEquals(mediaOnly, f.api.filters.last().second)
+
+        f.startStreaming()
+        assertEquals(TimelineKind.Home to mediaOnly, f.stream.streamFilters.last())
+    }
+
+    @Test
+    fun changingAFilterReloadsSavesAndForgetsTheSavedHomePage() = runTest {
+        val f = fixture()
+        f.api.timelines[TimelineKind.Home] = page(2, 1)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        val calls = f.api.calls.size
+        val noRenotes = TimelineFilter.Default.with(TimelineOption.Renotes, false)
+
+        f.viewModel.setTimelineFilter(FilterScope.Home, noRenotes)
+
+        f.viewModel.awaitTimeline(TimelineKind.Home) { !it.refreshing && f.api.calls.size > calls }
+        assertEquals(noRenotes, f.api.filters.last().second)
+        assertEquals(noRenotes, f.settingsStore.current.timelineFilters[FilterScope.Home])
+        assertEquals(noRenotes, f.viewModel.uiState.value.filters[FilterScope.Home])
+        assertTrue(f.saved.clears > 0)
+    }
+
+    @Test
+    fun aFilterChangeEmptiesOtherTimelinesOfTheSameScopeOnly() = runTest {
+        val f = fixture()
+        f.api.timelines[TimelineKind.Home] = page(1)
+        f.api.timelines[TimelineKind.Local] = page(5)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.viewModel.select(TimelineKind.Local)
+        f.viewModel.awaitTimeline(TimelineKind.Local)
+        f.viewModel.select(TimelineKind.Home)
+
+        f.viewModel.setTimelineFilter(FilterScope.Local, TimelineFilter.Default.with(TimelineOption.Bots, false))
+
+        assertEquals(TimelineStatus.Idle, f.viewModel.uiState.value.timeline(TimelineKind.Local).status)
+        assertEquals(listOf("n1"), f.viewModel.homeIds())
+    }
+
+    @Test
+    fun aStreamedPostTheFilterExcludesIsDropped() = runTest {
+        val f = fixture()
+        f.settingsStore.setTimelineFilter(FilterScope.Home, TimelineFilter.Default.with(TimelineOption.Bots, false))
+        f.api.timelines[TimelineKind.Home] = page(1)
+        f.viewModel.awaitTimeline(TimelineKind.Home)
+        f.startStreaming()
+
+        f.stream.events.emit(TimelineStreamEvent.Posted(testNote("n2").copy(user = testUser("bot").copy(isBot = true))))
+        f.stream.events.emit(TimelineStreamEvent.Posted(testNote("n3")))
+
+        f.viewModel.awaitTimeline(TimelineKind.Home) { it.items.size == 2 }
+        assertEquals(listOf("n3", "n1"), f.viewModel.homeIds())
+    }
 
     @Test
     fun yourOwnPostDoesNotHideWhatArrivedWhileHomeWasNotStreaming() = runTest {

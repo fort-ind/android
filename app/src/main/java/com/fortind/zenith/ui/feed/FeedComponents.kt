@@ -41,9 +41,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Button
@@ -95,11 +97,12 @@ private val TimelineOptions = listOf(
     TimelineOption(TimelineKind.Home, R.string.feed_timeline_home, Icons.Filled.Home, Icons.Outlined.Home),
     TimelineOption(TimelineKind.Following, R.string.feed_timeline_following, Icons.Filled.HowToReg, Icons.Outlined.HowToReg),
     TimelineOption(TimelineKind.Local, R.string.feed_timeline_local, Icons.Filled.Groups, Icons.Outlined.Groups),
+    TimelineOption(TimelineKind.Social, R.string.feed_timeline_social, Icons.Filled.Hub, Icons.Outlined.Hub),
     TimelineOption(TimelineKind.Global, R.string.feed_timeline_global, Icons.Filled.Public, Icons.Outlined.Public),
     TimelineOption(TimelineKind.Lists, R.string.feed_timeline_lists, Icons.AutoMirrored.Filled.FormatListBulleted, Icons.AutoMirrored.Outlined.FormatListBulleted),
 )
 
-private val AllLabelsWidth = 520.dp
+private val LabelledOptionWidth = 104.dp
 private val IconOnlyButtonWidth = 48.dp
 private val LabelledButtonChrome = 8.dp + 24.dp + ToggleButtonDefaults.IconSpacing + 8.dp
 
@@ -114,7 +117,7 @@ fun TimelineSwitcher(
     val options = TimelineOptions.filter { it.kind in available }
     BoxWithConstraints(modifier = modifier.widthIn(max = FeedMaxWidth).fillMaxWidth()) {
         val gaps = ButtonGroupDefaults.ConnectedSpaceBetween * (options.size - 1)
-        val allLabels = maxWidth >= AllLabelsWidth
+        val allLabels = maxWidth >= LabelledOptionWidth * options.size
         val equalWidth = (maxWidth - gaps) / options.size
         val selectedWidth = maxWidth - gaps - IconOnlyButtonWidth * (options.size - 1)
         val measurer = rememberTextMeasurer()

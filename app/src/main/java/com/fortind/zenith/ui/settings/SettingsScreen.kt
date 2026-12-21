@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Webhook
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
@@ -178,6 +179,7 @@ private enum class SettingsPage(
         Icons.Default.Notifications,
     ),
     PEN(R.string.settings_category_pen, R.string.settings_pen_supporting, Icons.Default.Draw),
+    WEBHOOKS(R.string.settings_category_webhooks, R.string.settings_webhooks_supporting, Icons.Default.Webhook),
     ABOUT(R.string.settings_category_about, R.string.settings_about_supporting, Icons.Default.Info),
 }
 
@@ -308,6 +310,12 @@ private enum class SettingsEntry(
         R.string.settings_notifications_delivery_section,
         listOf(R.string.settings_notifications_delivery_title),
     ),
+    NOTIFICATIONS_GROUPING(
+        SettingsPage.NOTIFICATIONS,
+        R.string.settings_notifications_group_title,
+        listOf(R.string.settings_notifications_group_supporting, R.string.settings_notifications_list_section),
+    ),
+    WEBHOOKS_ADD(SettingsPage.WEBHOOKS, R.string.webhooks_add, listOf(R.string.settings_webhooks_supporting)),
     INK_MOUSE(SettingsPage.PEN, R.string.settings_ink_mouse_title, listOf(R.string.settings_ink_mouse_supporting)),
     INK_TOUCH(SettingsPage.PEN, R.string.settings_ink_touch_title, listOf(R.string.settings_ink_touch_supporting)),
     INK_HANDWRITING(
@@ -407,6 +415,7 @@ fun SettingsScreen(
                             onInkTouchStopsAfterPen = viewModel::setInkTouchStopsAfterPen,
                             onSystemNotifications = viewModel::setSystemNotifications,
                             onNotificationCategory = viewModel::setNotificationCategory,
+                            onGroupNotifications = viewModel::setGroupNotifications,
                             editProfileRequested = editProfileRequested,
                             onEditProfileHandled = onEditProfileHandled,
                             onBack = { scope.launch { navigator.navigateBack() } },
@@ -638,12 +647,12 @@ private fun IconBadge(page: SettingsPage) {
     val container = when (page) {
         SettingsPage.APPEARANCE, SettingsPage.NOTIFICATIONS -> colors.primaryContainer
         SettingsPage.ACCOUNT, SettingsPage.HOME, SettingsPage.PEN -> colors.secondaryContainer
-        SettingsPage.POSTING, SettingsPage.ABOUT -> colors.tertiaryContainer
+        SettingsPage.POSTING, SettingsPage.ABOUT, SettingsPage.WEBHOOKS -> colors.tertiaryContainer
     }
     val content = when (page) {
         SettingsPage.APPEARANCE, SettingsPage.NOTIFICATIONS -> colors.onPrimaryContainer
         SettingsPage.ACCOUNT, SettingsPage.HOME, SettingsPage.PEN -> colors.onSecondaryContainer
-        SettingsPage.POSTING, SettingsPage.ABOUT -> colors.onTertiaryContainer
+        SettingsPage.POSTING, SettingsPage.ABOUT, SettingsPage.WEBHOOKS -> colors.onTertiaryContainer
     }
     val polygon = when (page) {
         SettingsPage.ACCOUNT -> MaterialShapes.Flower
@@ -652,6 +661,7 @@ private fun IconBadge(page: SettingsPage) {
         SettingsPage.POSTING -> MaterialShapes.Cookie12Sided
         SettingsPage.NOTIFICATIONS -> MaterialShapes.Cookie7Sided
         SettingsPage.PEN -> MaterialShapes.Clover4Leaf
+        SettingsPage.WEBHOOKS -> MaterialShapes.Pentagon
         SettingsPage.ABOUT -> MaterialShapes.Cookie6Sided
     }
     Box(
@@ -678,6 +688,7 @@ private fun SettingsDetail(
     onInkTouchStopsAfterPen: (Boolean) -> Unit,
     onSystemNotifications: (Boolean) -> Unit,
     onNotificationCategory: (NotificationCategory, Boolean) -> Unit,
+    onGroupNotifications: (Boolean) -> Unit,
     editProfileRequested: Boolean,
     onEditProfileHandled: () -> Unit,
     onBack: () -> Unit,
@@ -801,6 +812,7 @@ private fun SettingsDetail(
                             onSystemNotifications = onSystemNotifications,
                             onCategory = onNotificationCategory,
                         )
+                        NotificationListSettings(settings = settings, onGroupNotifications = onGroupNotifications)
                         NotificationFilters(accountSettings)
                     }
                     SettingsPage.PEN -> PenSettings(
@@ -808,6 +820,7 @@ private fun SettingsDetail(
                         onDrawWithMouse = onInkDrawWithMouse,
                         onTouchStopsAfterPen = onInkTouchStopsAfterPen,
                     )
+                    SettingsPage.WEBHOOKS -> WebhooksSettings(snackbarHostState)
                     SettingsPage.ABOUT -> AboutSettings()
                 }
             }
@@ -1095,6 +1108,19 @@ private fun NotificationSettings(
             SectionLabel(R.string.settings_notifications_delivery_section)
             DeliveryRow()
         }
+    }
+}
+
+@Composable
+private fun NotificationListSettings(settings: AppSettings, onGroupNotifications: (Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(R.string.settings_notifications_list_section)
+        SwitchRow(
+            checked = settings.groupNotifications,
+            onCheckedChange = onGroupNotifications,
+            titleRes = R.string.settings_notifications_group_title,
+            supportingRes = R.string.settings_notifications_group_supporting,
+        )
     }
 }
 

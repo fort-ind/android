@@ -65,7 +65,7 @@ sealed interface NotificationsUiState {
     ) : NotificationsUiState
 }
 
-enum class NotificationsEvent { MarkReadFailed, FollowRequestFailed }
+enum class NotificationsEvent { MarkReadFailed, FollowRequestFailed, ClearFailed }
 
 private sealed interface Auth {
     data object Pending : Auth
@@ -183,6 +183,30 @@ class NotificationsViewModel(
         }
     }
 
+    fun clearAll() {
+        val token = token ?: return
+        viewModelScope.launch {
+            try {
+                api.flush(token)
+                if (this@NotificationsViewModel.token == token) onFlushed()
+            } catch (e: IOException) {
+                handleFailure(e) { _events.trySend(NotificationsEvent.ClearFailed) }
+            }
+        }
+    }
+
+    private fun onFlushed() {
+        loadJob?.cancel()
+        _unreadCount.value = 0
+        _uiState.update { state ->
+            if (state is NotificationsUiState.Ready) {
+                state.copy(items = emptyList(), loading = false, loadingMore = false, failed = false, endReached = true, followRequests = emptyMap())
+            } else {
+                state
+            }
+        }
+    }
+
     fun respondToFollowRequest(notification: FortNotification, accept: Boolean) {
         val token = token ?: return
         val actor = notification.actor ?: return
@@ -244,6 +268,7 @@ class NotificationsViewModel(
                 }
                 is NotificationStreamEvent.Received -> onReceived(event.notification)
                 NotificationStreamEvent.AllRead -> _unreadCount.value = 0
+                NotificationStreamEvent.Flushed -> onFlushed()
             }
         }
     }

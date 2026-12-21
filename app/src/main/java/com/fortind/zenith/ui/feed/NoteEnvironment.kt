@@ -61,6 +61,7 @@ class NoteCallbacks(
     val openInWindow: (Note) -> Unit = openThread,
     val openReactionPickerAt: (Note, Rect) -> Unit = { note, _ -> openReactionPicker(note) },
     val openMediaInWindow: (Note, Int) -> Unit = openMedia,
+    val showEditHistory: (Note) -> Unit = {},
 )
 
 class NoteEnvironment(
@@ -81,6 +82,7 @@ class NoteEnvironment(
     val linkPreviews: LinkPreviewSource? = null,
     val motion: SharedMotion? = null,
     val reduceMotion: Boolean = false,
+    val canQuote: Boolean = true,
 ) {
     val animate: Boolean get() = mfm.animate
 

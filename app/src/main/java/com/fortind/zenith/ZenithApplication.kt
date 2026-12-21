@@ -18,6 +18,8 @@ import androidx.work.Configuration
 import com.fortind.zenith.account.AccountApi
 import com.fortind.zenith.account.HttpAccountApi
 import com.fortind.zenith.account.HttpModerationApi
+import com.fortind.zenith.account.HttpWebhooksApi
+import com.fortind.zenith.account.WebhooksApi
 import com.fortind.zenith.account.ModerationApi
 import com.fortind.zenith.emoji.DEFAULT_LIKE
 import com.fortind.zenith.net.FortHttp
@@ -95,6 +97,9 @@ import com.fortind.zenith.timeline.NotesApi
 import com.fortind.zenith.auth.SessionState
 import com.fortind.zenith.timeline.StreamingTimelineStream
 import com.fortind.zenith.timeline.TimelineKind
+import com.fortind.zenith.timeline.FilterScope
+import com.fortind.zenith.timeline.filterFor
+import kotlinx.coroutines.flow.first
 import com.fortind.zenith.timeline.TimelinePrefetch
 import com.fortind.zenith.timeline.TimelineStream
 import com.fortind.zenith.ui.feed.FeedViewModel
@@ -142,6 +147,7 @@ class AppContainer(application: Application) {
     val draftStore: DraftStore = DataStoreDraftStore(application)
     val accountApi: AccountApi = HttpAccountApi(http)
     val moderationApi: ModerationApi = HttpModerationApi(http)
+    val webhooksApi: WebhooksApi = HttpWebhooksApi(http)
     val reportApi: ReportApi = HttpReportApi(http)
     val scheduleApi: ScheduleApi = HttpScheduleApi(http)
     val usersApi: UsersApi = HttpUsersApi(http)
@@ -230,7 +236,8 @@ class AppContainer(application: Application) {
         scope.launch {
             val token = sessionService.token() ?: return@launch
             if (sessionService.state.value != SessionState.Restoring) return@launch
-            timelinePrefetch.start(token, TimelineKind.Home, FeedViewModel.PAGE_SIZE)
+            val homeFilter = settingsStore.settings.first().timelineFilters.filterFor(FilterScope.Home)
+            timelinePrefetch.start(token, TimelineKind.Home, FeedViewModel.PAGE_SIZE, homeFilter)
             val accountId = sessionService.accountId() ?: return@launch
             val saved = savedTimelines.read(accountId) ?: return@launch
             timelinePrefetch.offerSaved(token, saved)
