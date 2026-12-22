@@ -8,6 +8,7 @@ wanna test it out? grab one of the releases or bulid it
 - Android SDK with API level 37  (device/emulator must run Android API 27 or newer)
 - Android Studio (recommended) or Android SDK + adb
 - Internet access to download dependencies the first time
+- (optional) a android phone 
 Quick CLI build (Linux/OS X)
 ```bash
 git clone https://git.thesillysociety.net/fort.ind/android.git
