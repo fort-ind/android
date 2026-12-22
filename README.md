@@ -1,5 +1,5 @@
 ## fort.android
-a lightweight simple fort.ind app made for android based devices :D
+a lightweight simple fort.ind app made for android based devices :D works on all android devices 
 
 ## bulid it! 
 wanna test it out? grab one of the releases or bulid it 
