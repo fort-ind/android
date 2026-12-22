@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -25,10 +30,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,8 +51,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -224,6 +229,39 @@ private fun WebhookStatusLine(webhook: Webhook) {
 }
 
 @Composable
+private fun SecretField(state: TextFieldState, shown: Boolean, onToggleShown: () -> Unit) {
+    val label: @Composable TextFieldLabelScope.() -> Unit = { Text(stringResource(R.string.webhooks_field_secret)) }
+    val hint: @Composable () -> Unit = { Text(stringResource(R.string.webhooks_field_secret_hint)) }
+    val toggle: @Composable () -> Unit = {
+        TooltipIconButton(
+            label = stringResource(if (shown) R.string.webhooks_hide_secret else R.string.webhooks_show_secret),
+            icon = if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+            onClick = onToggleShown,
+        )
+    }
+    if (shown) {
+        OutlinedTextField(
+            state = state,
+            label = label,
+            supportingText = hint,
+            trailingIcon = toggle,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        OutlinedSecureTextField(
+            state = state,
+            label = label,
+            supportingText = hint,
+            trailingIcon = toggle,
+            textObfuscationMode = TextObfuscationMode.Hidden,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
 private fun WebhookEditor(
     target: WebhookEditorTarget,
     save: suspend (String?, WebhookDraft) -> WebhookSaveResult,
@@ -232,14 +270,14 @@ private fun WebhookEditor(
     val existing = (target as? WebhookEditorTarget.Existing)?.webhook
     var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
     var url by rememberSaveable { mutableStateOf(existing?.url.orEmpty()) }
-    var secret by rememberSaveable { mutableStateOf(existing?.secret.orEmpty()) }
+    val secret = rememberTextFieldState(existing?.secret.orEmpty())
     var showSecret by rememberSaveable { mutableStateOf(false) }
     var events by rememberSaveable { mutableStateOf(existing?.events?.toList() ?: listOf(WebhookEvent.Mention.apiName)) }
     var active by rememberSaveable { mutableStateOf(existing?.active ?: true) }
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
-    val draft = WebhookDraft(name, url, secret, events.toSet(), active)
+    val draft = WebhookDraft(name, url, secret.text.toString(), events.toSet(), active)
     val problem = draft.problem()
     AlertDialog(
         onDismissRequest = { if (!saving) onDone() },
@@ -264,24 +302,8 @@ private fun WebhookEditor(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth().testTag("webhooks:url"),
                 )
-                OutlinedTextField(
-                    value = secret,
-                    onValueChange = { secret = it },
-                    label = { Text(stringResource(R.string.webhooks_field_secret)) },
-                    supportingText = { Text(stringResource(R.string.webhooks_field_secret_hint)) },
-                    singleLine = true,
-                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = {
-                        TooltipIconButton(
-                            label = stringResource(if (showSecret) R.string.webhooks_hide_secret else R.string.webhooks_show_secret),
-                            icon = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            onClick = { showSecret = !showSecret },
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(onClick = { secret = generateSecret() }) { Text(stringResource(R.string.webhooks_generate_secret)) }
+                SecretField(secret, shown = showSecret, onToggleShown = { showSecret = !showSecret })
+                TextButton(onClick = { secret.setTextAndPlaceCursorAtEnd(generateSecret()) }) { Text(stringResource(R.string.webhooks_generate_secret)) }
                 Text(stringResource(R.string.webhooks_events), style = MaterialTheme.typography.titleSmall)
                 WebhookEvent.entries.forEach { event ->
                     val checked = event.apiName in events

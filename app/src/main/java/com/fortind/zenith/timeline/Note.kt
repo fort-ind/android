@@ -10,6 +10,7 @@ import com.fortind.zenith.net.optStringOrNull
 import com.fortind.zenith.net.optWebUrlOrNull
 import com.fortind.zenith.net.webUrlMap
 import com.fortind.zenith.net.parseTimestamp
+import com.fortind.zenith.net.proxiedIconUrl
 import com.fortind.zenith.net.strings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -206,7 +207,7 @@ fun parseNoteUser(json: JSONObject): NoteUser? {
         instance = json.optJSONObject("instance")?.let {
             InstanceTicker(
                 name = it.optStringOrNull("name"),
-                iconUrl = it.optWebUrlOrNull("faviconUrl") ?: it.optWebUrlOrNull("iconUrl"),
+                iconUrl = (it.optWebUrlOrNull("faviconUrl") ?: it.optWebUrlOrNull("iconUrl"))?.let(::proxiedIconUrl),
                 themeColor = it.optStringOrNull("themeColor"),
             )
         },

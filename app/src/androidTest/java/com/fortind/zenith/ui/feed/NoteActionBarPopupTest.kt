@@ -113,17 +113,16 @@ class NoteActionBarPopupTest {
                 scope = rememberCoroutineScope()
                 val popups = remember { HostedPopups() }
                 val environment = NoteEnvironment(
-                    now = 0L,
+                    readNow = { 0L },
                     myUserId = "me",
                     signedIn = true,
-                    renoted = emptySet(),
-                    renoteChecks = emptySet(),
-                    bookmarked = emptySet(),
-                    bookmarkChecks = emptySet(),
+                    readRenoted = { emptySet() },
+                    readBookmarked = { emptySet() },
+                    readBookmarkChecks = { emptySet() },
                     localEmojiNames = null,
                     emojiUrl = { "" },
                     mfm = rememberMfmEnvironment({ "" }, animate = false),
-                    selectedNoteId = null,
+                    readSelectedNoteId = { null },
                     playback = playback,
                 )
                 val callbacks = remember { callbacks() }

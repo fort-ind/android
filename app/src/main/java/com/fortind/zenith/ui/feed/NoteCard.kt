@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -143,7 +144,6 @@ fun NoteCard(
         else -> Color.Transparent
     }
     val labels = rememberNoteActionLabels()
-    val renoted = target.id in environment.renoted
     val openMenu = { offset: DpOffset ->
         menuOffset = offset
         menuOpen = true
@@ -172,11 +172,12 @@ fun NoteCard(
                     val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
                     if (event.type != KeyEventType.KeyDown || !plain || target.deleted || target.isHidden) return@onPreviewKeyEvent false
                     val key = noteKeyFor(event.key, event.isShiftPressed) ?: return@onPreviewKeyEvent false
-                    runNoteKey(key, target, environment, callbacks, reveal, collapsible = !focal, renoted = renoted, openMenu = openMenu)
+                    runNoteKey(key, target, environment, callbacks, reveal, collapsible = !focal, renoted = environment.isRenoted(target.id), openMenu = openMenu)
                 }
                 .semantics {
                     if (selected && !focal) this.selected = true
                     if (!target.deleted) {
+                        val renoted = environment.isRenoted(target.id)
                         customActions = listOfNotNull(
                             CustomAccessibilityAction(labels.reply) { callbacks.reply(target); true },
                             CustomAccessibilityAction(labels.like) { callbacks.reactDefault(target); true },
@@ -340,7 +341,7 @@ private fun RenoteHeader(note: Note, environment: NoteEnvironment) {
         )
         Text(stringResource(R.string.note_renoted), style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
         Text("·", style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.semantics { hideFromAccessibility() })
-        Text(relativeTime(note.createdAtMillis, environment.now), style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
+        NoteTime(note, environment, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }
 
@@ -411,14 +412,19 @@ fun NoteHeader(note: Note, environment: NoteEnvironment, callbacks: NoteCallback
                     ),
             )
         }
-        Text(
-            text = relativeTime(note.createdAtMillis, environment.now),
+        NoteTime(
+            note = note,
+            environment = environment,
             style = MaterialTheme.typography.bodyMedium,
             color = subtle,
-            maxLines = 1,
             modifier = if (callbacks != null) Modifier.mousePostDrag(note, callbacks).pointerHoverIcon(Cursors.Grab).testTag("note:time") else Modifier,
         )
     }
+}
+
+@Composable
+private fun NoteTime(note: Note, environment: NoteEnvironment, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    Text(text = relativeTime(note.createdAtMillis, environment.now), style = style, color = color, maxLines = 1, modifier = modifier)
 }
 
 @Composable
@@ -606,10 +612,10 @@ fun NoteMenuItems(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
         callbacks.openThread(note)
     }
     if (signedIn) {
-        val bookmarked = note.id in environment.bookmarked
+        val bookmarked = environment.isBookmarked(note.id)
         MenuItem(
             labelRes = if (bookmarked) R.string.note_menu_unbookmark else R.string.note_menu_bookmark,
-            enabled = note.id !in environment.bookmarkChecks,
+            enabled = !environment.isCheckingBookmark(note.id),
         ) {
             onDismiss()
             callbacks.toggleBookmark(note)
@@ -652,15 +658,15 @@ fun NoteMenuItems(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
         }
     }
     if (mine && (note.visibility == Visibility.Public || note.visibility == Visibility.Home)) {
-        MenuItem(if (note.id in environment.pinned) R.string.note_menu_unpin else R.string.note_menu_pin) {
+        MenuItem(if (environment.isPinned(note.id)) R.string.note_menu_unpin else R.string.note_menu_pin) {
             onDismiss()
             callbacks.togglePin(note)
         }
     }
     if (signedIn && !note.deleted) {
         MenuItem(
-            labelRes = if (note.id in environment.threadMuted) R.string.note_menu_unmute_thread else R.string.note_menu_mute_thread,
-            enabled = note.id !in environment.bookmarkChecks,
+            labelRes = if (environment.isThreadMuted(note.id)) R.string.note_menu_unmute_thread else R.string.note_menu_mute_thread,
+            enabled = !environment.isCheckingBookmark(note.id),
         ) {
             onDismiss()
             callbacks.toggleThreadMute(note)

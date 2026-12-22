@@ -94,17 +94,16 @@ class NoteMenuTest {
         rule.setContent {
             ZenithTheme(dynamicColor = false) {
                 val environment = NoteEnvironment(
-                    now = 0L,
+                    readNow = { 0L },
                     myUserId = myUserId,
                     signedIn = signedIn,
-                    renoted = emptySet(),
-                    renoteChecks = emptySet(),
-                    bookmarked = bookmarked,
-                    bookmarkChecks = checking,
+                    readRenoted = { emptySet() },
+                    readBookmarked = { bookmarked },
+                    readBookmarkChecks = { checking },
                     localEmojiNames = null,
                     emojiUrl = { "" },
                     mfm = rememberMfmEnvironment({ "" }, animate = false),
-                    selectedNoteId = null,
+                    readSelectedNoteId = { null },
                     playback = playback,
                 )
                 Column { NoteMenuItems(note, environment, callbacks()) {} }

@@ -217,7 +217,7 @@ fun NoteActionBar(note: Note, environment: NoteEnvironment, callbacks: NoteCallb
     val popSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val signedIn = environment.signedIn
-    val renoted = note.id in environment.renoted
+    val renoted = environment.isRenoted(note.id)
     val renoteEnabled = note.canRenote(environment.myUserId) || !signedIn
     var overlay by remember { mutableStateOf<BarOverlay?>(null) }
     val anchor = remember { PopupAnchor() }

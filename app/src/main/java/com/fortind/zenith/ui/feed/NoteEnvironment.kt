@@ -65,26 +65,39 @@ class NoteCallbacks(
 )
 
 class NoteEnvironment(
-    val now: Long,
+    private val readNow: () -> Long,
     val myUserId: String?,
     val signedIn: Boolean,
-    val renoted: Set<String>,
-    val renoteChecks: Set<String>,
-    val bookmarked: Set<String>,
-    val bookmarkChecks: Set<String>,
+    private val readRenoted: () -> Set<String>,
+    private val readBookmarked: () -> Set<String>,
+    private val readBookmarkChecks: () -> Set<String>,
     val localEmojiNames: Set<String>?,
     val emojiUrl: (String) -> String,
     val mfm: MfmEnvironment,
-    val selectedNoteId: String?,
+    private val readSelectedNoteId: () -> String?,
     val playback: FeedPlayback,
-    val pinned: Set<String> = emptySet(),
-    val threadMuted: Set<String> = emptySet(),
+    private val readPinned: () -> Set<String> = { emptySet() },
+    private val readThreadMuted: () -> Set<String> = { emptySet() },
     val linkPreviews: LinkPreviewSource? = null,
     val motion: SharedMotion? = null,
     val reduceMotion: Boolean = false,
     val canQuote: Boolean = true,
 ) {
     val animate: Boolean get() = mfm.animate
+
+    val now: Long get() = readNow()
+
+    val selectedNoteId: String? get() = readSelectedNoteId()
+
+    fun isRenoted(noteId: String): Boolean = noteId in readRenoted()
+
+    fun isBookmarked(noteId: String): Boolean = noteId in readBookmarked()
+
+    fun isCheckingBookmark(noteId: String): Boolean = noteId in readBookmarkChecks()
+
+    fun isPinned(noteId: String): Boolean = noteId in readPinned()
+
+    fun isThreadMuted(noteId: String): Boolean = noteId in readThreadMuted()
 
     fun noteEmoji(note: Note): (String) -> String = { name ->
         note.emojis[name] ?: note.user.host?.let { host -> "https://${FortInstance.HOST}/emoji/$name@$host.webp" } ?: emojiUrl(name)

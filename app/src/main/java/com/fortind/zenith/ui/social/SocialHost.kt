@@ -260,43 +260,40 @@ fun SocialHost(
     val linkPreviews = container.linkPreviews
     val composerWindows = rememberComposerWindows(container)
     val now by rememberNow()
+    val renoted by rememberUpdatedState(feed.renoted)
+    val bookmarked by rememberUpdatedState(feed.bookmarked)
+    val bookmarkChecks by rememberUpdatedState(feed.bookmarkChecks)
+    val pinned by rememberUpdatedState(feed.pinned)
+    val threadMuted by rememberUpdatedState(feed.threadMuted)
+    val selectedNote by rememberUpdatedState(selectedNoteId)
     val emojiUrl = remember(emojis) {
         { name: String -> emojis?.get(name)?.url ?: "https://${FortInstance.HOST}/emoji/$name.webp" }
     }
     val mfm = rememberMfmEnvironment(emojiUrl, animate = animateMedia)
     val environment = remember(
-        now,
         feed.myUserId,
         feed.signedIn,
-        feed.renoted,
-        feed.renoteChecks,
-        feed.bookmarked,
-        feed.bookmarkChecks,
-        feed.pinned,
-        feed.threadMuted,
         feed.canQuote,
         emojis,
         mfm,
-        selectedNoteId,
         playback,
         motion,
         reduceMotion,
     ) {
         NoteEnvironment(
             linkPreviews = linkPreviews,
-            pinned = feed.pinned,
-            threadMuted = feed.threadMuted,
-            now = now,
+            readPinned = { pinned },
+            readThreadMuted = { threadMuted },
+            readNow = { now },
             myUserId = feed.myUserId,
             signedIn = feed.signedIn,
-            renoted = feed.renoted,
-            renoteChecks = feed.renoteChecks,
-            bookmarked = feed.bookmarked,
-            bookmarkChecks = feed.bookmarkChecks,
+            readRenoted = { renoted },
+            readBookmarked = { bookmarked },
+            readBookmarkChecks = { bookmarkChecks },
             localEmojiNames = emojis?.names,
             emojiUrl = emojiUrl,
             mfm = mfm,
-            selectedNoteId = selectedNoteId,
+            readSelectedNoteId = { selectedNote },
             playback = playback,
             motion = motion,
             reduceMotion = reduceMotion,

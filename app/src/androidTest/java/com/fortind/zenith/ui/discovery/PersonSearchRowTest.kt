@@ -50,17 +50,16 @@ class PersonSearchRowTest {
         rule.setContent {
             ZenithTheme(dynamicColor = false) {
                 val environment = NoteEnvironment(
-                    now = 0L,
+                    readNow = { 0L },
                     myUserId = "me",
                     signedIn = true,
-                    renoted = emptySet(),
-                    renoteChecks = emptySet(),
-                    bookmarked = emptySet(),
-                    bookmarkChecks = emptySet(),
+                    readRenoted = { emptySet() },
+                    readBookmarked = { emptySet() },
+                    readBookmarkChecks = { emptySet() },
                     localEmojiNames = null,
                     emojiUrl = { "" },
                     mfm = rememberMfmEnvironment({ "" }, animate = false),
-                    selectedNoteId = null,
+                    readSelectedNoteId = { null },
                     playback = playback,
                 )
                 CompositionLocalProvider(LocalNoteEnvironment provides environment) {

@@ -166,6 +166,17 @@ class NoteParsingTest {
     }
 
     @Test
+    fun serverIconsAreLoadedThroughTheInstance() {
+        val instance = JSONObject()
+            .put("name", "Remote")
+            .put("faviconUrl", "https://remote.example/favicon.svg")
+            .put("iconUrl", "https://remote.example/icon.png")
+        val ticker = parseNote(note().put("user", user(host = "remote.example").put("instance", instance)))!!.user.instance!!
+
+        assertEquals("https://social.fort1nd.com/proxy/preview.webp?url=https%3A%2F%2Fremote.example%2Ffavicon.svg&preview=1", ticker.iconUrl)
+    }
+
+    @Test
     fun notesWithoutAnIdOrUserAreDropped() {
         assertNull(parseNote(note().put("id", JSONObject.NULL)))
         assertNull(parseNote(note().put("user", JSONObject.NULL)))
