@@ -463,6 +463,13 @@
     <string name="webhooks_show_secret">Show secret</string>
     <string name="webhooks_hide_secret">Hide secret</string>
     <string name="webhooks_generate_secret">Generate a secret</string>
+    <string name="webhooks_regenerate_secret">Regenerate</string>
+    <string name="webhooks_regenerate_title">Regenerate the secret?</string>
+    <string name="webhooks_regenerate_body">When you save, fort.social starts sending the new secret. Update it on your server too, or it may reject the calls.</string>
+    <string name="webhooks_copy_secret">Copy secret</string>
+    <string name="webhooks_secret_copied">Copied</string>
+    <string name="webhooks_secret_hidden">Secret hidden</string>
+    <string name="webhooks_secret_none">No secret</string>
     <string name="webhooks_events">Send when</string>
     <string name="webhooks_event_note">You post</string>
     <string name="webhooks_event_reply">You reply</string>
