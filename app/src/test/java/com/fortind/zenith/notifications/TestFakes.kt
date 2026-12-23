@@ -1,5 +1,6 @@
 package com.fortind.zenith.notifications
 
+import com.fortind.zenith.chat.ConversationKey
 import com.fortind.zenith.account.AccountSettings
 import com.fortind.zenith.auth.CurrentUser
 import com.fortind.zenith.auth.TokenStore
@@ -171,8 +172,17 @@ class FakeNotificationSyncStore : NotificationSyncStore {
         if (millis > lastSeen) lastSeen = millis
     }
 
+    @Volatile var lastChat: Long = 0L
+
+    override suspend fun lastChatMillis(): Long = lastChat
+
+    override suspend fun advanceLastChatMillis(millis: Long) {
+        if (millis > lastChat) lastChat = millis
+    }
+
     override suspend fun clear() {
         lastSeen = 0L
+        lastChat = 0L
     }
 }
 
@@ -190,6 +200,17 @@ class FakeNotificationWork : NotificationWork {
 
     override fun enqueueQuickLike(noteId: String) {
         quickLikes += noteId
+    }
+
+    val chatReplies = CopyOnWriteArrayList<Pair<ConversationKey, String>>()
+    val chatReads = CopyOnWriteArrayList<ConversationKey>()
+
+    override fun enqueueChatReply(key: ConversationKey, text: String) {
+        chatReplies += key to text
+    }
+
+    override fun enqueueChatRead(key: ConversationKey) {
+        chatReads += key
     }
 
     override fun schedulePolling() {
@@ -210,5 +231,37 @@ class FakeNotificationWork : NotificationWork {
 
     override fun enqueueMarkAllRead() {
         markAllReadCount++
+    }
+}
+
+class FakeChatNotifier : ChatNotifier {
+    val shown = CopyOnWriteArrayList<ChatAlert>()
+    val cancelled = CopyOnWriteArrayList<ConversationKey>()
+    val failed = CopyOnWriteArrayList<ConversationKey>()
+    @Volatile var kept: Set<ConversationKey>? = null
+    @Volatile var canReply: Boolean? = null
+    @Volatile var clearCount = 0
+
+    override suspend fun show(alerts: List<ChatAlert>, canReply: Boolean) {
+        shown += alerts
+        this.canReply = canReply
+    }
+
+    override fun keepOnly(unread: Set<ConversationKey>) {
+        kept = unread
+    }
+
+    override fun cancel(key: ConversationKey) {
+        cancelled += key
+    }
+
+    override fun showReplySent(key: ConversationKey, text: String) = Unit
+
+    override fun showReplyFailed(key: ConversationKey) {
+        failed += key
+    }
+
+    override fun clearAll() {
+        clearCount++
     }
 }

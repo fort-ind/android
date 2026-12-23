@@ -27,6 +27,7 @@ fun FortNotification.titleText(resources: Resources): String {
         NotificationType.ExportCompleted -> resources.getString(R.string.notifications_export_completed)
         NotificationType.ScheduledNotePosted -> resources.getString(R.string.notifications_scheduled_posted)
         NotificationType.ScheduledNoteFailed -> resources.getString(R.string.notifications_scheduled_failed)
+        NotificationType.ChatInvitation -> resources.getString(R.string.notifications_chat_invitation, name)
         NotificationType.Test -> resources.getString(R.string.notifications_test)
         NotificationType.App, NotificationType.Other -> title ?: resources.getString(R.string.notifications_generic)
     }

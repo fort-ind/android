@@ -17,6 +17,7 @@ enum class NotificationCategory(
     val alert: NotificationAlert,
 ) {
     Mentions(R.string.settings_notifications_type_mentions, R.string.notification_channel_mentions_description, NotificationAlert.Urgent),
+    Chat(R.string.settings_notifications_type_chat, R.string.notification_channel_chat_description, NotificationAlert.Urgent),
     Reactions(R.string.settings_notifications_type_reactions, R.string.notification_channel_reactions_description, NotificationAlert.Silent),
     Renotes(R.string.settings_notifications_type_renotes, R.string.notification_channel_renotes_description, NotificationAlert.Silent),
     Follows(R.string.settings_notifications_type_follows, R.string.notification_channel_follows_description, NotificationAlert.Audible),
@@ -27,6 +28,7 @@ enum class NotificationCategory(
 
 val DefaultNotificationCategories: Set<NotificationCategory> = setOf(
     NotificationCategory.Mentions,
+    NotificationCategory.Chat,
     NotificationCategory.Reactions,
     NotificationCategory.Renotes,
     NotificationCategory.Follows,
@@ -34,6 +36,7 @@ val DefaultNotificationCategories: Set<NotificationCategory> = setOf(
 
 fun NotificationType.category(): NotificationCategory = when (this) {
     NotificationType.Mention, NotificationType.Reply, NotificationType.Quote -> NotificationCategory.Mentions
+    NotificationType.ChatInvitation -> NotificationCategory.Chat
     NotificationType.Reaction -> NotificationCategory.Reactions
     NotificationType.Renote -> NotificationCategory.Renotes
     NotificationType.Follow, NotificationType.FollowRequest, NotificationType.FollowRequestAccepted ->

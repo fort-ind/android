@@ -1,6 +1,7 @@
 package com.fortind.zenith.ui.nav
 
 import com.fortind.zenith.auth.FortInstance
+import com.fortind.zenith.chat.ConversationKey
 import com.fortind.zenith.ui.people.parseProfileLink
 import com.fortind.zenith.ui.people.parseTagLink
 import java.net.URLEncoder
@@ -29,6 +30,12 @@ fun webUrlFor(route: AppRoute?): String? {
         is AppRoute.PersonHandle -> if (route.host == null) "$base/@${route.username}" else "$base/@${route.username}@${route.host}"
         is AppRoute.Tag -> "$base/tags/${encodePart(route.tag)}"
         is AppRoute.Search -> "$base/search?q=${encodePart(route.query)}"
+        AppRoute.Chat -> "$base/chat"
+        is AppRoute.Conversation -> when (val key = route.key) {
+            is ConversationKey.Person -> "$base/chat/user/${key.userId}"
+            is ConversationKey.Room -> "$base/chat/room/${key.roomId}"
+        }
+        is AppRoute.RoomInfo -> "$base/chat/room/${route.roomId}"
         AppRoute.Hashtags -> "$base/explore"
         AppRoute.Announcements -> "$base/announcements"
         AppRoute.Notifications -> "$base/my/notifications"

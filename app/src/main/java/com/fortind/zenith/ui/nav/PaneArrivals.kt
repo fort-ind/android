@@ -18,5 +18,5 @@ class PaneArrivals {
     fun claim(route: AppRoute): Boolean? = arriving.remove(route)
 
     private fun panes(stack: List<AppRoute>): Set<AppRoute> =
-        setOfNotNull(stack.lastOrNull { it.isListPane }, stack.lastOrNull { it is AppRoute.Thread })
+        setOfNotNull(stack.lastOrNull { it.isListPane }, stack.lastOrNull { it is AppRoute.Thread || it is AppRoute.Conversation })
 }

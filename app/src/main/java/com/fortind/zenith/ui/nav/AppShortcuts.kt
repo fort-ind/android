@@ -24,6 +24,7 @@ private val DestinationKeyCodes = listOf(
     KeyEvent.KEYCODE_3,
     KeyEvent.KEYCODE_4,
     KeyEvent.KEYCODE_5,
+    KeyEvent.KEYCODE_6,
 )
 
 fun destinationKeyCode(destination: AppDestination): Int = DestinationKeyCodes[destination.ordinal]

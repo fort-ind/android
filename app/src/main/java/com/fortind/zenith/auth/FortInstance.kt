@@ -6,6 +6,8 @@ object FortInstance {
     const val SETTINGS_URL = "https://$HOST/settings"
     const val SCOPE_READ_NOTES_SCHEDULE = "read:notes-schedule"
     const val SCOPE_WRITE_NOTES_SCHEDULE = "write:notes-schedule"
+    const val SCOPE_READ_CHAT = "read:chat"
+    const val SCOPE_WRITE_CHAT = "write:chat"
 
     val SCOPES = listOf(
         "read:account",
@@ -28,5 +30,7 @@ object FortInstance {
         "read:drive",
         SCOPE_READ_NOTES_SCHEDULE,
         SCOPE_WRITE_NOTES_SCHEDULE,
+        SCOPE_READ_CHAT,
+        SCOPE_WRITE_CHAT,
     )
 }

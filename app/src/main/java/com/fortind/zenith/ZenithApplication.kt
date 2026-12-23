@@ -1,28 +1,23 @@
 package com.fortind.zenith
 
-import com.fortind.zenith.discovery.CollectionsApi
-import com.fortind.zenith.discovery.DataStoreDismissedAnnouncementsStore
-import com.fortind.zenith.discovery.DiscoveryApi
-import com.fortind.zenith.discovery.DismissedAnnouncementsStore
-import com.fortind.zenith.discovery.HttpCollectionsApi
-import com.fortind.zenith.discovery.HttpDiscoveryApi
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
-import androidx.work.Configuration
 import com.fortind.zenith.account.AccountApi
 import com.fortind.zenith.account.HttpAccountApi
 import com.fortind.zenith.account.HttpModerationApi
+import com.fortind.zenith.account.HttpReportApi
 import com.fortind.zenith.account.HttpWebhooksApi
-import com.fortind.zenith.account.WebhooksApi
 import com.fortind.zenith.account.ModerationApi
-import com.fortind.zenith.emoji.DEFAULT_LIKE
-import com.fortind.zenith.net.FortHttp
+import com.fortind.zenith.account.ReportApi
+import com.fortind.zenith.account.WebhooksApi
 import com.fortind.zenith.auth.DataStoreAccountIdStore
 import com.fortind.zenith.auth.DataStoreScopeStampStore
 import com.fortind.zenith.auth.HttpMiAuthApi
@@ -30,15 +25,37 @@ import com.fortind.zenith.auth.HttpUserApi
 import com.fortind.zenith.auth.KeystoreBlobCipher
 import com.fortind.zenith.auth.KeystoreTokenStore
 import com.fortind.zenith.auth.MiAuthApi
+import com.fortind.zenith.auth.SessionState
 import com.fortind.zenith.auth.SignOutWipe
 import com.fortind.zenith.auth.UserSessionService
 import com.fortind.zenith.autocomplete.HttpSuggestionsApi
 import com.fortind.zenith.autocomplete.SuggestionsApi
+import com.fortind.zenith.chat.ChatApi
+import com.fortind.zenith.chat.ChatInbox
+import com.fortind.zenith.chat.ChatStream
+import com.fortind.zenith.chat.ChatUploader
+import com.fortind.zenith.chat.HttpChatApi
+import com.fortind.zenith.chat.PendingChatShares
+import com.fortind.zenith.chat.StreamingChatStream
 import com.fortind.zenith.composer.DataStoreDraftStore
 import com.fortind.zenith.composer.DraftStore
+import com.fortind.zenith.composer.SendingPosts
+import com.fortind.zenith.diagnostics.CrashRecorder
+import com.fortind.zenith.diagnostics.ProblemReports
+import com.fortind.zenith.diagnostics.androidExitHistory
+import com.fortind.zenith.diagnostics.currentAppEnvironment
+import com.fortind.zenith.diagnostics.problemReportStore
+import com.fortind.zenith.discovery.CollectionsApi
+import com.fortind.zenith.discovery.DataStoreDismissedAnnouncementsStore
+import com.fortind.zenith.discovery.DiscoveryApi
+import com.fortind.zenith.discovery.DismissedAnnouncementsStore
+import com.fortind.zenith.discovery.HttpCollectionsApi
+import com.fortind.zenith.discovery.HttpDiscoveryApi
 import com.fortind.zenith.drive.DriveApi
 import com.fortind.zenith.drive.HttpDriveApi
 import com.fortind.zenith.emoji.AssetUnicodeEmojiSource
+import com.fortind.zenith.emoji.DEFAULT_LIKE
+import com.fortind.zenith.emoji.DEFAULT_MAX_FILE_SIZE_BYTES
 import com.fortind.zenith.emoji.DataStoreRecentReactionsStore
 import com.fortind.zenith.emoji.EmojiRepository
 import com.fortind.zenith.emoji.HttpInstanceApi
@@ -57,17 +74,22 @@ import com.fortind.zenith.media.LocalMediaCleaner
 import com.fortind.zenith.media.MediaCompressor
 import com.fortind.zenith.media.MediaReader
 import com.fortind.zenith.media.MediaSanitizer
+import com.fortind.zenith.net.FortHttp
 import com.fortind.zenith.net.MisskeyStreaming
 import com.fortind.zenith.net.OkHttpStreamTransport
 import com.fortind.zenith.net.defaultNetworkOf
+import com.fortind.zenith.notifications.AndroidChatNotifier
 import com.fortind.zenith.notifications.AndroidSystemNotifier
 import com.fortind.zenith.notifications.AppForegroundTracker
+import com.fortind.zenith.notifications.ChatNotificationSyncer
+import com.fortind.zenith.notifications.ChatNotifier
+import com.fortind.zenith.notifications.ChatQuickActions
 import com.fortind.zenith.notifications.DataStoreNotificationSyncStore
 import com.fortind.zenith.notifications.HttpNotificationsApi
+import com.fortind.zenith.notifications.NotificationAvatars
 import com.fortind.zenith.notifications.NotificationQuickActions
 import com.fortind.zenith.notifications.NotificationStream
 import com.fortind.zenith.notifications.NotificationSyncCoordinator
-import com.fortind.zenith.window.WindowEvents
 import com.fortind.zenith.notifications.NotificationSyncStore
 import com.fortind.zenith.notifications.NotificationSyncer
 import com.fortind.zenith.notifications.NotificationWork
@@ -75,54 +97,48 @@ import com.fortind.zenith.notifications.NotificationsApi
 import com.fortind.zenith.notifications.StreamingNotificationStream
 import com.fortind.zenith.notifications.SystemNotifier
 import com.fortind.zenith.notifications.WorkManagerNotificationWork
-import com.fortind.zenith.account.HttpReportApi
-import com.fortind.zenith.account.ReportApi
-import com.fortind.zenith.schedule.HttpScheduleApi
-import com.fortind.zenith.schedule.ScheduleApi
 import com.fortind.zenith.people.FollowApi
 import com.fortind.zenith.people.HttpFollowApi
 import com.fortind.zenith.people.HttpUsersApi
 import com.fortind.zenith.people.UsersApi
+import com.fortind.zenith.schedule.HttpScheduleApi
+import com.fortind.zenith.schedule.ScheduleApi
 import com.fortind.zenith.settings.AppIconSwitcher
 import com.fortind.zenith.settings.DataStoreSettingsStore
 import com.fortind.zenith.settings.PackageManagerAppIconSwitcher
 import com.fortind.zenith.settings.SettingsStore
+import com.fortind.zenith.shortcuts.AndroidShortcutStore
+import com.fortind.zenith.shortcuts.ChatShortcuts
+import com.fortind.zenith.shortcuts.LauncherShortcuts
 import com.fortind.zenith.timeline.CachingLinkPreviews
 import com.fortind.zenith.timeline.EncryptedSavedTimelineStore
-import com.fortind.zenith.timeline.SavedTimelineStore
+import com.fortind.zenith.timeline.FilterScope
 import com.fortind.zenith.timeline.HttpLinkPreviewApi
 import com.fortind.zenith.timeline.HttpNotesApi
 import com.fortind.zenith.timeline.LinkPreviewSource
 import com.fortind.zenith.timeline.NotesApi
-import com.fortind.zenith.auth.SessionState
+import com.fortind.zenith.timeline.SavedTimelineStore
 import com.fortind.zenith.timeline.StreamingTimelineStream
 import com.fortind.zenith.timeline.TimelineKind
-import com.fortind.zenith.timeline.FilterScope
-import com.fortind.zenith.timeline.filterFor
-import kotlinx.coroutines.flow.first
 import com.fortind.zenith.timeline.TimelinePrefetch
 import com.fortind.zenith.timeline.TimelineStream
+import com.fortind.zenith.timeline.filterFor
+import com.fortind.zenith.ui.chat.ChatServices
 import com.fortind.zenith.ui.feed.FeedViewModel
-import com.fortind.zenith.shortcuts.AndroidShortcutStore
-import com.fortind.zenith.shortcuts.LauncherShortcuts
-import com.fortind.zenith.composer.SendingPosts
+import com.fortind.zenith.ui.theme.AppNightModeSync
 import com.fortind.zenith.widget.DataStoreWidgetRenderStore
 import com.fortind.zenith.widget.WidgetUpdater
-import com.fortind.zenith.ui.theme.AppNightModeSync
-import com.fortind.zenith.diagnostics.CrashRecorder
-import com.fortind.zenith.diagnostics.ProblemReports
-import com.fortind.zenith.diagnostics.androidExitHistory
-import com.fortind.zenith.diagnostics.currentAppEnvironment
-import com.fortind.zenith.diagnostics.problemReportStore
+import com.fortind.zenith.window.RearDisplay
+import com.fortind.zenith.window.WindowEvents
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
-import com.fortind.zenith.window.RearDisplay
 
 class AppContainer(application: Application) {
     private val http = FortHttp()
@@ -151,6 +167,7 @@ class AppContainer(application: Application) {
     val reportApi: ReportApi = HttpReportApi(http)
     val scheduleApi: ScheduleApi = HttpScheduleApi(http)
     val usersApi: UsersApi = HttpUsersApi(http)
+    val chatApi: ChatApi = HttpChatApi(http)
     val followApi: FollowApi = HttpFollowApi(http)
     val suggestionsApi: SuggestionsApi = HttpSuggestionsApi(http)
     val collectionsApi: CollectionsApi = HttpCollectionsApi(http)
@@ -179,7 +196,12 @@ class AppContainer(application: Application) {
     val windowEvents = WindowEvents()
     val sendingPosts = SendingPosts()
     private val notificationSyncStore: NotificationSyncStore = DataStoreNotificationSyncStore(application)
-    private val androidNotifier = AndroidSystemNotifier(application)
+    private val launcherComponent = { ComponentName(application.packageName, appIconSwitcher.selected.value.launcherClassName) }
+    private val notificationAvatars = NotificationAvatars(application)
+    private val androidNotifier = AndroidSystemNotifier(application, notificationAvatars, launcherComponent)
+    private val chatShortcuts = ChatShortcuts(application, notificationAvatars, launcherComponent)
+    val chatNotifier: ChatNotifier =
+        AndroidChatNotifier(application, chatShortcuts, notificationAvatars, androidNotifier::ensureChannels)
     val systemNotifier: SystemNotifier = androidNotifier
     val notificationWork: NotificationWork = WorkManagerNotificationWork(application)
     val quickActions = NotificationQuickActions(
@@ -197,12 +219,48 @@ class AppContainer(application: Application) {
         foreground = foregroundTracker,
         notifier = systemNotifier,
     )
+    private val chatStream: ChatStream = StreamingChatStream(streaming)
+    val chatInbox = ChatInbox(
+        session = sessionService,
+        api = chatApi,
+        stream = chatStream,
+        scope = scope,
+        onRead = { chatNotifier.cancel(it) },
+        onCleared = { chatNotifier.clearAll() },
+        onRoomGone = { room -> scope.launch { chatShortcuts.remove(room) } },
+    )
+    val pendingChatShares = PendingChatShares()
+    val chatQuickActions = ChatQuickActions(sessionService, chatApi, draftStore, chatNotifier)
+    val chatNotificationSyncer = ChatNotificationSyncer(
+        session = sessionService,
+        api = chatApi,
+        settings = settingsStore,
+        syncStore = notificationSyncStore,
+        foreground = foregroundTracker,
+        notifier = chatNotifier,
+    )
+    val chatServices = ChatServices(
+        session = sessionService,
+        api = chatApi,
+        stream = chatStream,
+        inbox = chatInbox,
+        users = usersApi,
+        drafts = draftStore,
+        uploader = ChatUploader(driveApi, mediaCompressor, mediaSanitizer, mediaCleaner),
+        reader = mediaReader,
+        compressUploads = { settingsStore.settings.first().compressUploads },
+        maxFileSizeBytes = { emojiRepository.meta.value?.maxFileSizeBytes ?: DEFAULT_MAX_FILE_SIZE_BYTES },
+        background = scope,
+        shares = pendingChatShares,
+        onSent = { key, user, room -> scope.launch { chatShortcuts.publish(key, user, room) } },
+    )
     val notificationSyncCoordinator = NotificationSyncCoordinator(
         settings = settingsStore,
         session = sessionService,
         work = notificationWork,
         syncStore = notificationSyncStore,
         notifier = systemNotifier,
+        clearChats = chatNotifier::clearAll,
     )
 
     val widgetUpdater = WidgetUpdater(

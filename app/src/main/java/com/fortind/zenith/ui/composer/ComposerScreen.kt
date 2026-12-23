@@ -2,18 +2,6 @@
 
 package com.fortind.zenith.ui.composer
 
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.HeartBroken
-import androidx.compose.material.icons.filled.Poll
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
-import com.fortind.zenith.composer.pollEditResetsVotes
-import com.fortind.zenith.composer.problem
-import com.fortind.zenith.timeline.ReactionAcceptance
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -55,12 +43,15 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mail
-import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PublicOff
 import androidx.compose.material.icons.filled.WarningAmber
@@ -86,6 +77,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TooltipAnchorPosition
@@ -97,13 +89,13 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,6 +114,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -139,30 +132,34 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.window.core.layout.WindowSizeClass
-import androidx.navigationevent.compose.rememberNavigationEventState
-import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.window.core.layout.WindowSizeClass
 import com.fortind.zenith.R
 import com.fortind.zenith.ZenithApplication
 import com.fortind.zenith.composer.MAX_ATTACHMENTS
+import com.fortind.zenith.composer.pollEditResetsVotes
+import com.fortind.zenith.composer.problem
 import com.fortind.zenith.mfm.MfmText
 import com.fortind.zenith.timeline.Note
+import com.fortind.zenith.timeline.ReactionAcceptance
 import com.fortind.zenith.timeline.Visibility
 import com.fortind.zenith.ui.Avatar
-import com.fortind.zenith.ui.handCursor
-import com.fortind.zenith.ui.openAppDetailsSettings
-import com.fortind.zenith.ui.shouldExplain
+import com.fortind.zenith.ui.DialogSystemBars
 import com.fortind.zenith.ui.feed.NoteEnvironment
 import com.fortind.zenith.ui.feed.NoteHeader
 import com.fortind.zenith.ui.feed.TooltipIconButton
+import com.fortind.zenith.ui.handCursor
 import com.fortind.zenith.ui.ink.InkOverlay
 import com.fortind.zenith.ui.ink.InkResult
 import com.fortind.zenith.ui.ink.InkViewModel
 import com.fortind.zenith.ui.mfm.MfmContent
+import com.fortind.zenith.ui.openAppDetailsSettings
 import com.fortind.zenith.ui.rememberAnimateMedia
 import com.fortind.zenith.ui.rememberReduceMotion
-import com.fortind.zenith.ui.theme.isThemeDark
+import com.fortind.zenith.ui.shouldExplain
 import com.fortind.zenith.ui.verticalScrollWithBar
 import com.fortind.zenith.ui.waitCursor
 import kotlinx.coroutines.launch
@@ -312,16 +309,7 @@ private fun ComposerDialog(
         val overlayFocus = remember { OverlayFocus() }
         val focusManager = LocalFocusManager.current
         LaunchedEffect(overlayOpen) { if (overlayOpen) focusManager.clearFocus() }
-        val dialogView = LocalView.current
-        val darkTheme = isThemeDark()
-        SideEffect(dialogView, darkTheme, floating) {
-            (dialogView.parent as? DialogWindowProvider)?.window?.let { window ->
-                WindowCompat.getInsetsController(window, dialogView).apply {
-                    isAppearanceLightStatusBars = !darkTheme && !floating
-                    isAppearanceLightNavigationBars = !darkTheme && !floating
-                }
-            }
-        }
+        DialogSystemBars(coversScreen = !floating)
         val draftable = state.draftKey != null
         val keyboard = LocalSoftwareKeyboardController.current
         val openSheet = { sheet: String ->
@@ -450,7 +438,7 @@ private fun ComposerDialog(
                         picker = picker,
                         attachedIds = remember(state.attachments) { state.attachments.mapNotNullTo(HashSet()) { it.remote?.id } },
                         slots = MAX_ATTACHMENTS - state.attachments.size,
-                        viewModel = viewModel,
+                        actions = viewModel,
                         onClose = viewModel::closeDrive,
                     )
                 }

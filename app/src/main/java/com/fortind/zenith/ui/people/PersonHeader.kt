@@ -1,5 +1,8 @@
 package com.fortind.zenith.ui.people
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -25,14 +28,17 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -42,35 +48,39 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import coil3.compose.AsyncImage
 import com.fortind.zenith.R
+import com.fortind.zenith.auth.ChatAvailability
+import com.fortind.zenith.chat.canStartChat
 import com.fortind.zenith.mfm.MfmText
 import com.fortind.zenith.people.FollowListKind
 import com.fortind.zenith.people.FollowState
@@ -78,22 +88,19 @@ import com.fortind.zenith.people.UserDetail
 import com.fortind.zenith.people.followState
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.ui.contextMenuTrigger
-import com.fortind.zenith.ui.feed.NoteEnvironment
 import com.fortind.zenith.ui.feed.InstanceTickerChip
-import com.fortind.zenith.ui.feed.showsTicker
-import com.fortind.zenith.ui.presenceDot
-import com.fortind.zenith.ui.labelRes
+import com.fortind.zenith.ui.feed.LabelTooltip
+import com.fortind.zenith.ui.feed.NoteEnvironment
 import com.fortind.zenith.ui.feed.PersonNameSentence
 import com.fortind.zenith.ui.feed.TooltipIconButton
-import com.fortind.zenith.ui.social.LocalNoteEnvironment
+import com.fortind.zenith.ui.feed.showsTicker
+import com.fortind.zenith.ui.handCursor
+import com.fortind.zenith.ui.labelRes
 import com.fortind.zenith.ui.mfm.MfmContent
+import com.fortind.zenith.ui.presenceDot
 import com.fortind.zenith.ui.rememberMorphingShape
 import com.fortind.zenith.ui.rememberReduceMotion
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.graphicsLayer
+import com.fortind.zenith.ui.social.LocalNoteEnvironment
 
 private val AvatarSize = 96.dp
 private val AvatarRing = 6.dp
@@ -142,7 +149,10 @@ fun PersonHeader(
                     .padding(end = gutter),
             ) {
                 if (own == null) {
-                    PersonActionButton(detail, environment.myUserId, busy, user, actions)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (detail != null && canStartChat(detail, environment.myUserId, ChatAvailability.Available)) MessageButton(user, actions)
+                        PersonActionButton(detail, environment.myUserId, busy, user, actions)
+                    }
                 } else {
                     PersonOverflowButton(user, detail, environment.myUserId, environment.signedIn, actions)
                 }
@@ -197,6 +207,18 @@ private fun PersonName(user: NoteUser, environment: NoteEnvironment) {
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.semantics { heading() },
     )
+}
+
+@Composable
+private fun MessageButton(user: NoteUser, actions: PeopleActions) {
+    val label = stringResource(R.string.person_message)
+    LabelTooltip(label) {
+        FilledTonalIconButton(
+            onClick = { actions.message(user) },
+            shapes = IconButtonDefaults.shapes(),
+            modifier = Modifier.size(48.dp).handCursor().testTag("person:message"),
+        ) { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = label) }
+    }
 }
 
 @Composable

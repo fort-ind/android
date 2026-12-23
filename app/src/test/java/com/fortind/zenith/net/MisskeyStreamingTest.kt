@@ -104,6 +104,24 @@ class MisskeyStreamingTest {
     }
 
     @Test
+    fun everyoneListeningToMainSharesOneChannel() = runTest {
+        val transport = FakeTransport()
+        val connection = streaming(transport).connection("tok")
+        val first = mutableListOf<ChannelEvent>()
+        val second = mutableListOf<ChannelEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { connection.main.collect { first += it } }
+        transport.latest.open()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { connection.main.collect { second += it } }
+
+        val id = transport.latest.sentOfType("connect").single().getJSONObject("body").getString("id")
+        transport.latest.receive(channelFrame(id, "notification"))
+
+        assertEquals(ChannelEvent.Connected, second.first())
+        assertEquals(1, first.count { it is ChannelEvent.Message })
+        assertEquals(1, second.count { it is ChannelEvent.Message })
+    }
+
+    @Test
     fun guestConnectionsOmitTheToken() = runTest {
         val transport = FakeTransport()
         val connection = streaming(transport).connection(null)

@@ -12,11 +12,14 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.take
@@ -27,7 +30,7 @@ import org.json.JSONObject
 sealed interface StreamFrame {
     data class Opened(val generation: Int) : StreamFrame
 
-    data class Channel(val id: String, val type: String, val body: JSONObject?) : StreamFrame
+    data class Channel(val id: String, val type: String, val body: JSONObject?, val text: String? = null) : StreamFrame
 
     data class NoteUpdated(val noteId: String, val type: String, val body: JSONObject?) : StreamFrame
 }
@@ -35,7 +38,7 @@ sealed interface StreamFrame {
 sealed interface ChannelEvent {
     data object Connected : ChannelEvent
 
-    data class Message(val type: String, val body: JSONObject?) : ChannelEvent
+    data class Message(val type: String, val body: JSONObject?, val text: String? = null) : ChannelEvent
 }
 
 fun parseStreamFrame(text: String): StreamFrame? {
@@ -48,7 +51,7 @@ fun parseStreamFrame(text: String): StreamFrame? {
     val id = body.optStringOrNull("id") ?: return null
     val type = body.optStringOrNull("type") ?: return null
     return when (json.optString("type")) {
-        "channel" -> StreamFrame.Channel(id, type, body.optJSONObject("body"))
+        "channel" -> StreamFrame.Channel(id, type, body.optJSONObject("body"), body.opt("body") as? String)
         "noteUpdated" -> StreamFrame.NoteUpdated(id, type, body.optJSONObject("body"))
         else -> null
     }
@@ -175,7 +178,7 @@ class StreamConnection internal constructor(
                         connectedGeneration = frame.generation
                         emit(ChannelEvent.Connected)
                     }
-                    is StreamFrame.Channel -> if (frame.id == id) emit(ChannelEvent.Message(frame.type, frame.body))
+                    is StreamFrame.Channel -> if (frame.id == id) emit(ChannelEvent.Message(frame.type, frame.body, frame.text))
                     is StreamFrame.NoteUpdated -> Unit
                 }
             }
@@ -183,6 +186,16 @@ class StreamConnection internal constructor(
             if (connectedGeneration > 0) send(message("disconnect", id))
         }
     }
+
+    @Volatile
+    private var mainConnected = false
+
+    private val sharedMain: SharedFlow<ChannelEvent> = flow { emitAll(channel(MAIN_CHANNEL)) }
+        .onEach { if (it == ChannelEvent.Connected) mainConnected = true }
+        .onCompletion { mainConnected = false }
+        .shareIn(scope, SharingStarted.WhileSubscribed())
+
+    val main: Flow<ChannelEvent> = sharedMain.onSubscription { if (mainConnected) emit(ChannelEvent.Connected) }
 
     fun noteUpdates(captured: Flow<Set<String>>): Flow<StreamFrame.NoteUpdated> = flow {
         var wanted = emptySet<String>()
@@ -264,6 +277,7 @@ class StreamConnection internal constructor(
 
     private companion object {
         const val STOP_TIMEOUT_MS = 30_000L
+        const val MAIN_CHANNEL = "main"
 
         fun message(type: String, id: String): String =
             JSONObject().put("type", type).put("body", JSONObject().put("id", id)).toString()

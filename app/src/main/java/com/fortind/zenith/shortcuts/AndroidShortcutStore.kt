@@ -37,11 +37,18 @@ class AndroidShortcutStore(context: Context) : ShortcutStore {
         ShortcutManagerCompat.enableShortcuts(context, targets.map { info(it, stamp) })
     }
 
-    override fun publish(shortcuts: List<LauncherShortcut>, stamp: ShortcutStamp): Boolean =
-        ShortcutManagerCompat.setDynamicShortcuts(
-            context,
-            shortcuts.mapIndexed { rank, shortcut -> info(ShortcutTarget.Menu(shortcut), stamp, rank) },
-        )
+    override fun publish(shortcuts: List<LauncherShortcut>, stamp: ShortcutStamp): Boolean {
+        val menu = shortcuts.mapIndexed { rank, shortcut -> info(ShortcutTarget.Menu(shortcut), stamp, rank) }
+        val (conversations, others) = ShortcutManagerCompat.getDynamicShortcuts(context)
+            .map { it.id }
+            .partition(ConversationShortcutIds::isConversation)
+        if (menu.size + conversations.size > ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)) {
+            return ShortcutManagerCompat.setDynamicShortcuts(context, menu)
+        }
+        val outdated = others - menu.map { it.id }.toSet()
+        if (outdated.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(context, outdated)
+        return ShortcutManagerCompat.addDynamicShortcuts(context, menu)
+    }
 
     override fun update(targets: List<ShortcutTarget>, stamp: ShortcutStamp): Boolean =
         ShortcutManagerCompat.updateShortcuts(context, targets.map { info(it, stamp) })

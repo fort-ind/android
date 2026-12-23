@@ -54,8 +54,8 @@ class WidgetShellRequestTest {
 
     @Test
     fun aColdTabRequestOpensThatTab() {
-        ActivityScenario.launch<MainActivity>(WidgetIntents.tab(context, AppDestination.GAMES)).use {
-            rule.waitUntil(UI_TIMEOUT_MILLIS) { selected(AppDestination.GAMES) }
+        ActivityScenario.launch<MainActivity>(WidgetIntents.tab(context, AppDestination.NOTIFICATIONS)).use {
+            rule.waitUntil(UI_TIMEOUT_MILLIS) { selected(AppDestination.NOTIFICATIONS) }
         }
     }
 
@@ -64,7 +64,7 @@ class WidgetShellRequestTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             rule.waitUntil(UI_TIMEOUT_MILLIS) { shown(SEARCH_CLOSED) }
             assertTrue(!shown(SEARCH_OPEN))
-            scenario.onActivity { it.startActivity(WidgetIntents.tab(context, AppDestination.GAMES)) }
+            scenario.onActivity { it.startActivity(WidgetIntents.tab(context, AppDestination.NOTIFICATIONS)) }
             rule.waitUntil(UI_TIMEOUT_MILLIS) { !shown(SEARCH_CLOSED) }
             scenario.onActivity { it.startActivity(WidgetIntents.shell(context, ShellRequest.SEARCH)) }
             rule.waitUntil(UI_TIMEOUT_MILLIS) { shown(SEARCH_OPEN) }

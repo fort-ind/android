@@ -30,6 +30,7 @@ enum class NotificationType(val apiName: String) {
     ExportCompleted("exportCompleted"),
     ScheduledNotePosted("scheduledNotePosted"),
     ScheduledNoteFailed("scheduledNoteFailed"),
+    ChatInvitation("chatRoomInvitationReceived"),
     Test("test"),
     Other("");
 
@@ -98,13 +99,14 @@ fun parseNotification(json: JSONObject): FortNotification? {
         id = id,
         type = type,
         createdAtMillis = parseTimestamp(json.optString("createdAt")),
-        actor = json.optJSONObject("user")?.let(::parseActor),
+        actor = (json.optJSONObject("user") ?: json.optJSONObject("invitation")?.optJSONObject("user"))?.let(::parseActor),
         noteId = note?.optStringOrNull("id"),
         notePreview = note?.let { it.displayContentWarning() ?: it.optStringOrNull("text") },
         reaction = reaction,
         reactionEmojis = note?.optJSONObject("reactionEmojis")?.webUrlMap().orEmpty(),
         title = json.optStringOrNull("header"),
-        body = json.optStringOrNull("body") ?: json.optStringOrNull("reason") ?: json.optStringOrNull("message"),
+        body = json.optStringOrNull("body") ?: json.optStringOrNull("reason") ?: json.optStringOrNull("message")
+            ?: json.optJSONObject("invitation")?.optJSONObject("room")?.optStringOrNull("name"),
         isDirect = note?.optStringOrNull("visibility") == DIRECT_VISIBILITY,
         hasMyReaction = note?.optStringOrNull("myReaction") != null,
         achievement = json.optStringOrNull("achievement"),

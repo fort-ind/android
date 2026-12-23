@@ -22,6 +22,7 @@ import android.view.Display
 import androidx.annotation.RequiresApi
 import com.fortind.zenith.ComposerWindowActivity
 import com.fortind.zenith.MainActivity
+import com.fortind.zenith.chat.ConversationKey
 import com.fortind.zenith.MediaWindowActivity
 import com.fortind.zenith.ui.nav.AppDestination
 import com.fortind.zenith.settings.WindowBounds
@@ -49,6 +50,7 @@ object AppWindows {
     private const val DROP_REQUEST_CODE = 7
 
     private val DefaultComposerSize = WindowSizeDp(widthDp = 560, heightDp = 640)
+    private val DefaultChatSize = WindowSizeDp(widthDp = 480, heightDp = 720)
     private val DefaultMediaSize = WindowSizeDp(widthDp = 960, heightDp = 720)
 
     val PoppableTabs: List<AppDestination> = AppDestination.entries - AppDestination.SETTINGS
@@ -110,8 +112,30 @@ object AppWindows {
 
     fun poppedOutTab(uri: Uri?): AppDestination? {
         if (uri?.scheme != SCHEME || uri.authority != TAB) return null
-        val name = uri.pathSegments.singleOrNull() ?: return null
-        return PoppableTabs.firstOrNull { it.name == name }
+        val name = uri.pathSegments.firstOrNull() ?: return null
+        val tab = PoppableTabs.firstOrNull { it.name == name } ?: return null
+        return tab.takeIf { uri.pathSegments.size == 1 || poppedOutConversation(uri) != null }
+    }
+
+    fun conversationUri(key: ConversationKey): Uri =
+        Uri.Builder().scheme(SCHEME).authority(TAB).appendPath(AppDestination.CHAT.name).appendPath(key.encode()).build()
+
+    fun poppedOutConversation(uri: Uri?): ConversationKey? {
+        if (uri?.scheme != SCHEME || uri.authority != TAB) return null
+        val segments = uri.pathSegments
+        if (segments.size != 2 || segments[0] != AppDestination.CHAT.name) return null
+        return ConversationKey.decode(segments[1])
+    }
+
+    fun openConversation(opener: Activity, key: ConversationKey) {
+        val uri = conversationUri(key)
+        val intent = Intent(opener, MainActivity::class.java).setData(uri).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+        val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !windowExists(opener, uri)) {
+            composerLaunchOptions(opener.windowManager.maximumWindowMetrics.bounds, opener.resources.displayMetrics.density, DefaultChatSize)
+        } else {
+            null
+        }
+        opener.startActivity(intent, options)
     }
 
     fun tabIntent(context: Context, destination: AppDestination, route: AppRoute?): Intent {

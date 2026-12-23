@@ -1,5 +1,6 @@
 package com.fortind.zenith.ui.nav
 
+import com.fortind.zenith.chat.ConversationKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -157,6 +158,32 @@ class AppBackStacksTest {
     }
 
     @Test
+    fun pickingAnotherConversationReplacesTheOpenOneAndItsInfo() {
+        val stacks = AppBackStacks(AppDestination.CHAT)
+        stacks.showConversation(ConversationKey.Room("r1"))
+        stacks.push(AppRoute.RoomInfo("r1"))
+
+        stacks.showConversation(ConversationKey.Person("bob"))
+
+        assertEquals(listOf(AppRoute.Chat, AppRoute.Conversation(ConversationKey.Person("bob"))), stacks.current.toList())
+    }
+
+    @Test
+    fun aRoomThatIsGoneLeavesEveryTabButAPersonStays() {
+        val stacks = AppBackStacks()
+        stacks.push(AppRoute.Conversation(ConversationKey.Person("bob")))
+        stacks.push(AppRoute.Conversation(ConversationKey.Room("r1")))
+        stacks.select(AppDestination.CHAT)
+        stacks.push(AppRoute.Conversation(ConversationKey.Room("r1")))
+        stacks.push(AppRoute.RoomInfo("r1"))
+
+        stacks.closeRoom("r1")
+
+        assertEquals(listOf<AppRoute>(AppRoute.Chat), stacks.current.toList())
+        assertEquals(listOf(AppRoute.Home, AppRoute.Conversation(ConversationKey.Person("bob"))), stacks.stack(AppDestination.HOME).toList())
+    }
+
+    @Test
     fun corruptSavedStateFallsBackToRoots() {
         val restored = AppBackStacks.restore(listOf(listOf("NOPE"), listOf("mystery", "thread:bad id"), emptyList()))
 
@@ -169,11 +196,14 @@ class AppBackStacksTest {
         val routes = listOf(
             AppRoute.Home, AppRoute.Games, AppRoute.Notifications, AppRoute.Profile, AppRoute.Settings(),
             AppRoute.Settings(openEditProfile = true), AppRoute.Person("p1"), AppRoute.Thread("9abc"),
+            AppRoute.Chat, AppRoute.Conversation(ConversationKey.Person("p1")), AppRoute.Conversation(ConversationKey.Room("r1")), AppRoute.RoomInfo("r1"),
         )
         routes.forEach { assertEquals(it, AppRoute.decode(it.encode())) }
 
         assertNull(AppRoute.decode("thread:../../etc"))
         assertNull(AppRoute.decode("thread:"))
+        assertNull(AppRoute.decode("conversation:../x"))
+        assertNull(AppRoute.decode("roominfo:"))
         assertFalse(AppRoute.isValidNoteId("a b"))
     }
 }

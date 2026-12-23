@@ -4,14 +4,11 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Shader
 import android.os.Bundle
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -20,18 +17,11 @@ import androidx.core.app.PendingIntentCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
-import androidx.core.graphics.scale
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.fortind.zenith.MainActivity
 import com.fortind.zenith.R
+import com.fortind.zenith.ui.nav.AppDestination
 import java.util.Objects
-import kotlinx.coroutines.withTimeoutOrNull
 
 interface SystemNotifier {
     suspend fun show(notifications: List<FortNotification>, actions: Set<QuickAction> = emptySet())
@@ -47,10 +37,14 @@ interface SystemNotifier {
     fun hasShown(): Boolean
 }
 
-class AndroidSystemNotifier(private val context: Context) : SystemNotifier {
+class AndroidSystemNotifier(
+    private val context: Context,
+    private val avatars: NotificationAvatars,
+    launcher: () -> ComponentName,
+) : SystemNotifier {
     private val manager = NotificationManagerCompat.from(context)
     private val systemManager = context.getSystemService(NotificationManager::class.java)
-    private val conversationShortcuts = ConversationShortcuts(context)
+    private val conversationShortcuts = ConversationShortcuts(context, launcher)
 
     private val channels by lazy { createChannels() }
 
@@ -60,7 +54,7 @@ class AndroidSystemNotifier(private val context: Context) : SystemNotifier {
 
     override suspend fun show(notifications: List<FortNotification>, actions: Set<QuickAction>) {
         ensureChannels()
-        notifications.forEach { post(it, avatar = loadAvatar(it.actor?.avatarUrl), actions) }
+        notifications.forEach { post(it, avatar = avatars.load(it.actor?.avatarUrl), actions) }
         updateSummary()
     }
 
@@ -298,6 +292,8 @@ class AndroidSystemNotifier(private val context: Context) : SystemNotifier {
         val noteId = notification?.noteId
         if (noteId != null) {
             intent.putExtra(MainActivity.EXTRA_THREAD_NOTE_ID, noteId)
+        } else if (notification?.type == NotificationType.ChatInvitation) {
+            intent.putExtra(MainActivity.EXTRA_TAB, AppDestination.CHAT.name)
         } else {
             intent.putExtra(MainActivity.EXTRA_DESTINATION, MainActivity.DESTINATION_NOTIFICATIONS)
         }
@@ -327,29 +323,6 @@ class AndroidSystemNotifier(private val context: Context) : SystemNotifier {
         )
     }
 
-    private suspend fun loadAvatar(url: String?): Bitmap? {
-        if (url == null) return null
-        val request = ImageRequest.Builder(context)
-            .data(url)
-            .size(AVATAR_PX, AVATAR_PX)
-            .allowHardware(false)
-            .build()
-        val result = withTimeoutOrNull(AVATAR_TIMEOUT_MS) { SingletonImageLoader.get(context).execute(request) }
-        val image = (result as? SuccessResult)?.image ?: return null
-        return circleCrop(image.toBitmap())
-    }
-
-    private fun circleCrop(source: Bitmap): Bitmap {
-        val output = createBitmap(AVATAR_PX, AVATAR_PX)
-        val scaled = source.scale(AVATAR_PX, AVATAR_PX)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        }
-        val radius = AVATAR_PX / 2f
-        Canvas(output).drawCircle(radius, radius, radius, paint)
-        return output
-    }
-
     private fun NotificationCompat.Builder.alertAs(category: NotificationCategory): NotificationCompat.Builder {
         setPriority(category.alert.legacyPriority)
         if (category.alert.legacySound) setDefaults(NotificationCompat.DEFAULT_SOUND)
@@ -366,7 +339,5 @@ class AndroidSystemNotifier(private val context: Context) : SystemNotifier {
         const val MIN_FOR_SUMMARY = 2
         const val OPEN_APP_REQUEST_CODE = 1
         const val OPEN_ACTION = "open"
-        const val AVATAR_PX = 128
-        const val AVATAR_TIMEOUT_MS = 5_000L
     }
 }

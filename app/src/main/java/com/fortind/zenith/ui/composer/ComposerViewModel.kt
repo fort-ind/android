@@ -288,7 +288,7 @@ class ComposerViewModel(
     private val mediaCleaner: LocalMediaCleaner = NoMediaCleanup,
     private val sending: SendingPosts = SendingPosts(),
     private val unattended: (ComposerEvent) -> Unit = {},
-) : ViewModel() {
+) : ViewModel(), DrivePickerActions {
 
     val text = TextFieldState()
     val cw = TextFieldState()
@@ -494,17 +494,17 @@ class ComposerViewModel(
         _uiState.update { it?.copy(drive = null) }
     }
 
-    fun openDriveFolder(folder: DriveFolder) {
+    override fun openDriveFolder(folder: DriveFolder) {
         val current = _uiState.value?.drive ?: return
         navigateDrive(current.path + folder)
     }
 
-    fun driveUp() {
+    override fun driveUp() {
         val current = _uiState.value?.drive ?: return
         if (current.path.isNotEmpty()) navigateDrive(current.path.dropLast(1))
     }
 
-    fun reloadDrive() {
+    override fun reloadDrive() {
         val current = _uiState.value?.drive ?: return
         navigateDrive(current.path)
     }
@@ -533,7 +533,7 @@ class ComposerViewModel(
         }
     }
 
-    fun loadMoreDrive() {
+    override fun loadMoreDrive() {
         val current = _uiState.value?.drive ?: return
         val cursor = current.files.lastOrNull()?.id ?: return
         if (current.loadingMore || current.endReached) return
@@ -554,7 +554,7 @@ class ComposerViewModel(
         }
     }
 
-    fun toggleDriveFile(file: NoteFile, slots: Int) {
+    override fun toggleDriveFile(file: NoteFile, slots: Int) {
         driveAnchorId = file.id
         updateDrive { state ->
             when {
@@ -565,13 +565,13 @@ class ComposerViewModel(
         }
     }
 
-    fun selectDriveRange(file: NoteFile, slots: Int, attachedIds: Set<String>) {
+    override fun selectDriveRange(file: NoteFile, slots: Int, attachedIds: Set<String>) {
         val anchor = driveAnchorId
         driveAnchorId = anchor ?: file.id
         updateDrive { state -> state.copy(selected = rangeSelection(state.files, NoteFile::id, state.selected, anchor, file.id, slots, attachedIds)) }
     }
 
-    fun selectAllDrive(slots: Int, attachedIds: Set<String>) {
+    override fun selectAllDrive(slots: Int, attachedIds: Set<String>) {
         updateDrive { state ->
             val first = state.files.firstOrNull() ?: return@updateDrive state
             val last = state.files.last()
@@ -579,15 +579,15 @@ class ComposerViewModel(
         }
     }
 
-    fun openDriveMenu(fileId: String) {
+    override fun openDriveMenu(fileId: String) {
         updateDrive { it.copy(menuFileId = fileId) }
     }
 
-    fun closeDriveMenu() {
+    override fun closeDriveMenu() {
         updateDrive { it.copy(menuFileId = null) }
     }
 
-    fun attachDriveSelection() {
+    override fun attachDriveSelection() {
         val current = _uiState.value ?: return
         if (current.posting) return
         val picked = current.drive?.selected.orEmpty()

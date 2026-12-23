@@ -54,7 +54,7 @@ private fun detail(id: String, isFollowing: Boolean = false, isLocked: Boolean =
     followersVisibility = ListVisibility.Public,
 )
 
-private class FakeUsersApi : UsersApi {
+internal class FakeUsersApi : UsersApi {
     val shown = HashMap<String, UserDetail>()
     val handles = HashMap<String, UserDetail>()
     val rows = HashMap<Pair<String, FollowListKind>, List<UserListRow>>()

@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fortind.zenith.auth.SessionState
+import com.fortind.zenith.chat.ConversationKey
 import com.fortind.zenith.ui.CustomTabUriHandler
 import com.fortind.zenith.ui.StartupLoading
 import com.fortind.zenith.ui.ZoomableContent
@@ -67,6 +68,7 @@ class MainActivity : ComponentActivity() {
     private val container get() = (application as ZenithApplication).container
 
     private val poppedOutTab: AppDestination? by lazy { AppWindows.poppedOutTab(intent.data) }
+    private val poppedOutConversation: ConversationKey? by lazy { AppWindows.poppedOutConversation(intent.data) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,6 +87,8 @@ class MainActivity : ComponentActivity() {
                 ZenithRoot(
                     window = ShellWindow(
                         poppedOutTab = poppedOutTab,
+                        poppedOutConversation = poppedOutConversation,
+                        onOpenConversationWindow = { key -> AppWindows.openConversation(this, key) },
                         onLeaveTab = ::leaveTab,
                         onOpenTabWindow = { destination, remembered -> AppWindows.openTab(this, destination, remembered = remembered) },
                         onTopRouteChanged = { topRoute = it },
@@ -115,7 +119,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun rememberPopOutBounds() {
-        val tab = poppedOutTab ?: return
+        val tab = poppedOutTab.takeIf { poppedOutConversation == null } ?: return
         val bounds = AppWindows.currentBounds(this) ?: return
         container.scope.launch { container.settingsStore.setPopOutBounds(tab.name, bounds) }
     }

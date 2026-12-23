@@ -20,6 +20,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.fortind.zenith.ZenithApplication
+import com.fortind.zenith.chat.ConversationKey
+import com.fortind.zenith.chat.MAX_CHAT_TEXT
 import com.fortind.zenith.net.HttpStatusException
 import com.fortind.zenith.net.isRateLimited
 import java.io.IOException
@@ -35,6 +37,8 @@ interface NotificationWork {
     fun enqueueMarkAllRead()
     fun enqueueQuickReply(noteId: String, text: String)
     fun enqueueQuickLike(noteId: String)
+    fun enqueueChatReply(key: ConversationKey, text: String)
+    fun enqueueChatRead(key: ConversationKey)
 }
 
 class WorkManagerNotificationWork(private val context: Context) : NotificationWork {
@@ -126,6 +130,32 @@ class WorkManagerNotificationWork(private val context: Context) : NotificationWo
         )
     }
 
+    override fun enqueueChatReply(key: ConversationKey, text: String) {
+        enqueueAction(
+            OneTimeWorkRequestBuilder<ChatReplyWorker>()
+                .addTag(ACTION_TAG)
+                .setConstraints(needsNetwork)
+                .setInputData(
+                    Data.Builder()
+                        .putString(ChatReplyWorker.KEY_CONVERSATION, key.encode())
+                        .putString(ChatReplyWorker.KEY_TEXT, text)
+                        .build()
+                )
+                .build()
+        )
+    }
+
+    override fun enqueueChatRead(key: ConversationKey) {
+        enqueueAction(
+            OneTimeWorkRequestBuilder<ChatReadWorker>()
+                .addTag(ACTION_TAG)
+                .setConstraints(needsNetwork)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
+                .setInputData(Data.Builder().putString(ChatReplyWorker.KEY_CONVERSATION, key.encode()).build())
+                .build()
+        )
+    }
+
     private companion object {
         const val POLL_WORK_NAME = "notification-poll-battery"
         const val LEGACY_POLL_WORK_NAME = "notification-poll"
@@ -146,7 +176,11 @@ internal val PollConstraints: Constraints = Constraints.Builder()
 private val Context.container get() = (applicationContext as ZenithApplication).container
 
 class NotificationSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = pollResult(applicationContext.container.notificationSyncer.sync(), runAttemptCount)
+    override suspend fun doWork(): Result {
+        val container = applicationContext.container
+        val outcomes = listOf(container.notificationSyncer.sync(), container.chatNotificationSyncer.sync())
+        return pollResult(if (SyncOutcome.Retry in outcomes) SyncOutcome.Retry else SyncOutcome.Done, runAttemptCount)
+    }
 }
 
 internal fun pollResult(outcome: SyncOutcome, runAttemptCount: Int): ListenableWorker.Result = when (outcome) {
@@ -245,6 +279,34 @@ class QuickLikeWorker(context: Context, params: WorkerParameters) : CoroutineWor
     }
 }
 
+class ChatReplyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val key = inputData.getString(KEY_CONVERSATION)?.let(ConversationKey::decode) ?: return Result.failure()
+        val text = inputData.getString(KEY_TEXT) ?: return Result.failure()
+        applicationContext.container.chatQuickActions.reply(key, text)
+        return Result.success()
+    }
+
+    companion object {
+        const val KEY_CONVERSATION = "conversation"
+        const val KEY_TEXT = "text"
+    }
+}
+
+class ChatReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val key = inputData.getString(ChatReplyWorker.KEY_CONVERSATION)?.let(ConversationKey::decode) ?: return Result.failure()
+        return when (applicationContext.container.chatQuickActions.markRead(key)) {
+            QuickOutcome.Done -> Result.success()
+            QuickOutcome.Retry -> if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+        }
+    }
+
+    private companion object {
+        const val MAX_ATTEMPTS = 3
+    }
+}
+
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
@@ -262,7 +324,13 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val notificationId = intent.getStringExtra(EXTRA_NOTIFICATION_ID)
         val userId = intent.getStringExtra(EXTRA_USER_ID)
         val noteId = intent.getStringExtra(EXTRA_NOTE_ID)
-        if (lockScreenUngated(Build.VERSION.SDK_INT) && deviceLocked(context)) {
+        val conversation = intent.getStringExtra(EXTRA_CONVERSATION)?.let(ConversationKey::decode)
+        val held = lockScreenUngated(Build.VERSION.SDK_INT) && deviceLocked(context)
+        if (conversation != null) {
+            handleChat(context, intent, conversation, held)
+            return
+        }
+        if (held) {
             holdUntilUnlocked(context, intent, notificationId, noteId)
             return
         }
@@ -278,6 +346,25 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_LIKE -> if (notificationId != null && noteId != null) {
                 context.container.systemNotifier.cancel(notificationId)
                 work.enqueueQuickLike(noteId)
+            }
+        }
+    }
+
+    private suspend fun handleChat(context: Context, intent: Intent, key: ConversationKey, held: Boolean) {
+        val container = context.container
+        if (intent.action == ACTION_CHAT_READ) {
+            container.chatNotifier.cancel(key)
+            container.notificationWork.enqueueChatRead(key)
+            return
+        }
+        val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY_TEXT)?.toString()?.trim()
+        when {
+            intent.action != ACTION_CHAT_REPLY -> Unit
+            typed.isNullOrEmpty() -> container.chatNotifier.cancel(key)
+            held || typed.length > MAX_CHAT_TEXT -> container.chatQuickActions.keepAsDraft(key, typed)
+            else -> {
+                container.chatNotifier.showReplySent(key, typed)
+                container.notificationWork.enqueueChatReply(key, typed)
             }
         }
     }
@@ -324,6 +411,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_MARK_READ = "com.fortind.zenith.action.MARK_ALL_READ"
         const val ACTION_REPLY = "com.fortind.zenith.action.QUICK_REPLY"
         const val ACTION_LIKE = "com.fortind.zenith.action.QUICK_LIKE"
+        const val ACTION_CHAT_REPLY = "com.fortind.zenith.action.CHAT_REPLY"
+        const val ACTION_CHAT_READ = "com.fortind.zenith.action.CHAT_READ"
+        const val EXTRA_CONVERSATION = "conversation"
         const val EXTRA_NOTE_ID = "note_id"
         const val KEY_REPLY_TEXT = "reply_text"
         private const val MAX_QUEUED_REPLY = 3_000

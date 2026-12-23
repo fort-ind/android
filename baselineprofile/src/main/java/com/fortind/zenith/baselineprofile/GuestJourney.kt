@@ -15,13 +15,14 @@ private const val UI_TIMEOUT_MS = 5_000L
 private const val FEED_TIMEOUT_MS = 15_000L
 private const val STALE_ATTEMPTS = 3
 private const val FEED_LOOKS = 3
+private const val BROWSE_GAMES = "games:browse"
 private const val NOTE = "note"
 private const val FEED_LIST = "feed:list"
 private const val SEARCH_FIELD = "search:field"
 private const val NOTE_AVATAR = "note:avatar"
 private const val NOTE_TIME = "note:time"
 private const val PERSON_MEDIA_TAB = "person:tab:Media"
-private val DESTINATIONS = listOf("nav:GAMES", "nav:NOTIFICATIONS", "nav:PROFILE", "nav:SETTINGS", "nav:HOME")
+private val DESTINATIONS = listOf("nav:CHAT", "nav:NOTIFICATIONS", "nav:PROFILE", "nav:SETTINGS", "nav:HOME")
 private val PAGE_BACK = By.pkg(PACKAGE_NAME).desc("Back")
 private val POPULAR_HASHTAGS = By.pkg(PACKAGE_NAME).text("Popular hashtags")
 private val HASHTAG_ROW = By.pkg(PACKAGE_NAME).textStartsWith("#")
@@ -39,6 +40,7 @@ fun MacrobenchmarkScope.awaitFeed() {
 fun MacrobenchmarkScope.browseAsGuest() {
     enterAsGuest()
     DESTINATIONS.forEach { tag -> clickRequired(By.res(tag)) }
+    if (tap(By.res(BROWSE_GAMES), UI_TIMEOUT_MS)) clickRequired(By.res("nav:HOME"))
 }
 
 fun MacrobenchmarkScope.browseFeed() {

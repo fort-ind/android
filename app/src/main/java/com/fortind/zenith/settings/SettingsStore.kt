@@ -103,9 +103,7 @@ class DataStoreSettingsStore(context: Context, scope: CoroutineScope) : Settings
             showHomeFavorites = prefs[ShowHomeFavoritesKey] ?: true,
             homeFavoritesExpanded = prefs[HomeFavoritesExpandedKey] ?: true,
             systemNotifications = prefs[SystemNotificationsKey] ?: false,
-            notificationCategories = prefs[NotificationCategoriesKey]
-                ?.mapNotNullTo(mutableSetOf()) { saved -> NotificationCategory.entries.firstOrNull { it.name == saved } }
-                ?: DefaultNotificationCategories,
+            notificationCategories = categoriesFrom(prefs[NotificationCategoriesKey], prefs[KnownNotificationCategoriesKey]),
             compressUploads = prefs[CompressUploadsKey] ?: false,
             cameraMode = prefs[CameraModeKey]
                 ?.let { saved -> CaptureMode.entries.firstOrNull { it.name == saved } }
@@ -227,8 +225,9 @@ class DataStoreSettingsStore(context: Context, scope: CoroutineScope) : Settings
 
     override suspend fun setNotificationCategory(category: NotificationCategory, enabled: Boolean) {
         dataStore.edit { prefs ->
-            val current = prefs[NotificationCategoriesKey] ?: DefaultNotificationCategories.map { it.name }.toSet()
+            val current = categoriesFrom(prefs[NotificationCategoriesKey], prefs[KnownNotificationCategoriesKey]).mapTo(mutableSetOf()) { it.name }
             prefs[NotificationCategoriesKey] = if (enabled) current + category.name else current - category.name
+            prefs[KnownNotificationCategoriesKey] = NotificationCategory.entries.mapTo(mutableSetOf()) { it.name }
         }
     }
 
@@ -239,6 +238,7 @@ class DataStoreSettingsStore(context: Context, scope: CoroutineScope) : Settings
         val HomeFavoritesExpandedKey = booleanPreferencesKey("home_favorites_expanded")
         val SystemNotificationsKey = booleanPreferencesKey("system_notifications")
         val NotificationCategoriesKey = stringSetPreferencesKey("notification_categories")
+        val KnownNotificationCategoriesKey = stringSetPreferencesKey("notification_categories_known")
         val CompressUploadsKey = booleanPreferencesKey("compress_uploads")
         val CameraModeKey = stringPreferencesKey("camera_mode")
         val CameraFps60Key = booleanPreferencesKey("camera_fps60")
@@ -255,5 +255,15 @@ class DataStoreSettingsStore(context: Context, scope: CoroutineScope) : Settings
         val DrawingBackgroundKey = stringPreferencesKey("drawing_background")
         val TimelineFiltersKey = stringSetPreferencesKey("timeline_filters")
         val GroupNotificationsKey = booleanPreferencesKey("group_notifications")
+    }
+}
+
+private val CategoriesBeforeChat = NotificationCategory.entries.filter { it != NotificationCategory.Chat }.map { it.name }.toSet()
+
+internal fun categoriesFrom(saved: Set<String>?, known: Set<String>?): Set<NotificationCategory> {
+    if (saved == null) return DefaultNotificationCategories
+    val decided = known ?: CategoriesBeforeChat
+    return NotificationCategory.entries.filterTo(mutableSetOf()) { category ->
+        category.name in saved || (category.name !in decided && category in DefaultNotificationCategories)
     }
 }

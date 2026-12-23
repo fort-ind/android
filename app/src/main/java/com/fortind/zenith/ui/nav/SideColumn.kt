@@ -63,12 +63,13 @@ fun SideColumn(
     onOpenTag: (String) -> Unit,
     onOpenNote: (String) -> Unit,
     onOpenPerson: (String) -> Unit,
+    onOpenChat: () -> Unit,
     onSeeAllNotifications: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val notificationState by notifications.uiState.collectAsStateWithLifecycle()
     val discoveryState by discovery.uiState.collectAsStateWithLifecycle()
-    val actions = rememberNotificationActions(snackbar, notifications, onOpenNote, onOpenPerson)
+    val actions = rememberNotificationActions(snackbar, notifications, onOpenNote, onOpenPerson, onOpenChat)
     val now by rememberNow()
     val listState = rememberLazyListState()
     LaunchedEffect(discovery) {

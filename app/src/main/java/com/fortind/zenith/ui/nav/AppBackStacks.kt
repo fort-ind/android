@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import com.fortind.zenith.chat.ConversationKey
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -63,6 +64,23 @@ class AppBackStacks(
         if (current.last() != route) current.add(route)
     }
 
+    fun showConversation(key: ConversationKey) {
+        while (current.size > 1 && (current.last() is AppRoute.Conversation || current.last() is AppRoute.RoomInfo)) current.removeAt(current.lastIndex)
+        push(AppRoute.Conversation(key))
+    }
+
+    fun closeRoom(roomId: String) {
+        val conversation = AppRoute.Conversation(ConversationKey.Room(roomId))
+        val info = AppRoute.RoomInfo(roomId)
+        stacks.forEach { (_, stack) ->
+            if (stack.any { it == conversation || it == info }) {
+                val kept = stack.filterIndexed { index, route -> index == 0 || (route != conversation && route != info) }
+                stack.clear()
+                stack.addAll(kept)
+            }
+        }
+    }
+
     fun openIn(destination: AppDestination, route: AppRoute) {
         if (leavesFixedTab(destination, route)) return
         tab = destination
@@ -112,7 +130,7 @@ class AppBackStacks(
         val Saver: Saver<AppBackStacks, List<List<String>>> = Saver(
             save = { stacks ->
                 listOf(listOf(stacks.tab.name)) + AppDestination.entries.map { destination ->
-                    stacks.stack(destination).map(AppRoute::encode)
+                    listOf(destination.name) + stacks.stack(destination).map(AppRoute::encode)
                 }
             },
             restore = { saved -> restore(saved) },
@@ -120,8 +138,9 @@ class AppBackStacks(
 
         internal fun restore(saved: List<List<String>>): AppBackStacks {
             val tab = AppDestination.entries.firstOrNull { it.name == saved.firstOrNull()?.firstOrNull() } ?: AppDestination.HOME
-            val initial = AppDestination.entries.withIndex().associate { (index, destination) ->
-                destination to saved.getOrNull(index + 1).orEmpty().mapNotNull(AppRoute::decode)
+            val byName = saved.drop(1).filter { it.isNotEmpty() }.associate { it.first() to it.drop(1) }
+            val initial = AppDestination.entries.associateWith { destination ->
+                byName[destination.name].orEmpty().mapNotNull(AppRoute::decode)
             }
             return AppBackStacks(tab, initial)
         }
@@ -129,6 +148,11 @@ class AppBackStacks(
 }
 
 @Composable
-fun rememberAppBackStacks(fixedTab: AppDestination? = null): AppBackStacks =
-    rememberSaveable(saver = AppBackStacks.Saver) { AppBackStacks(initialTab = fixedTab ?: AppDestination.HOME) }
+fun rememberAppBackStacks(fixedTab: AppDestination? = null, fixedRoot: AppRoute? = null): AppBackStacks =
+    rememberSaveable(saver = AppBackStacks.Saver) {
+        AppBackStacks(
+            initialTab = fixedTab ?: AppDestination.HOME,
+            initial = if (fixedTab != null && fixedRoot != null) mapOf(fixedTab to listOf(fixedRoot)) else emptyMap(),
+        )
+    }
         .also { it.fixedTab = fixedTab }

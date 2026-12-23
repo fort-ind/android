@@ -19,6 +19,7 @@ class NotificationSyncCoordinator(
     private val work: NotificationWork,
     private val syncStore: NotificationSyncStore,
     private val notifier: SystemNotifier,
+    private val clearChats: () -> Unit = {},
 ) {
     fun start(scope: CoroutineScope) {
         scope.launch {
@@ -45,5 +46,6 @@ class NotificationSyncCoordinator(
         work.cancelPolling()
         syncStore.clear()
         notifier.clearAll()
+        clearChats()
     }
 }

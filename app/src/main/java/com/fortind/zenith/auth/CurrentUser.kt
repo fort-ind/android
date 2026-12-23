@@ -15,6 +15,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import com.fortind.zenith.mfm.plainDisplayName
 
+enum class ChatAvailability(private val apiName: String) {
+    Available("available"),
+    ReadOnly("readonly"),
+    Unavailable("unavailable");
+
+    companion object {
+        fun fromApiName(name: String?): ChatAvailability = entries.firstOrNull { it.apiName == name } ?: Available
+    }
+}
+
 data class ProfileField(val name: String, val value: String)
 
 data class CurrentUser(
@@ -31,6 +41,8 @@ data class CurrentUser(
     val pinnedNoteIds: List<String> = emptyList(),
     val scheduleNoteMax: Int? = null,
     val rejectQuotes: Boolean = false,
+    val chatAvailability: ChatAvailability = ChatAvailability.Available,
+    val hasUnreadChatMessages: Boolean = false,
 ) {
     val displayName: String = plainDisplayName(name, username)
 
@@ -64,6 +76,8 @@ fun parseCurrentUser(json: JSONObject): CurrentUser {
         pinnedNoteIds = json.optJSONArray("pinnedNoteIds")?.strings().orEmpty(),
         scheduleNoteMax = json.optJSONObject("policies")?.optIntOrNull("scheduleNoteMax")?.takeIf { it > 0 },
         rejectQuotes = json.optBoolean("rejectQuotes"),
+        chatAvailability = ChatAvailability.fromApiName(json.optJSONObject("policies")?.optStringOrNull("chatAvailability")),
+        hasUnreadChatMessages = json.optBoolean("hasUnreadChatMessages"),
     )
 }
 

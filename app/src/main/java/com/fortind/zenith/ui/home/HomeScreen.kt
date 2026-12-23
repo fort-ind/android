@@ -145,6 +145,7 @@ private val CaptionDragGap = 48.dp
 fun HomeScreen(
     ui: SocialUi,
     twoPane: Boolean,
+    gamesInHome: Boolean,
     showComposeButton: Boolean,
     onBrowseGames: () -> Unit,
     onSeeAllFavorites: () -> Unit,
@@ -192,11 +193,11 @@ fun HomeScreen(
                 people = ui.peopleActions,
             )
         },
-        favorites = if (ready != null && ready.showFavorites && !twoPane && ready.favorites.isNotEmpty()) {
+        favorites = if (ready != null && !twoPane && (gamesInHome || (ready.showFavorites && ready.favorites.isNotEmpty()))) {
             {
                 FavoritesCarousel(
-                    favorites = ready.favorites,
-                    hasMore = ready.hasMoreFavorites,
+                    favorites = if (ready.showFavorites) ready.favorites else emptyList(),
+                    hasMore = ready.hasMoreFavorites || gamesInHome,
                     actions = gameActions,
                     onSeeAll = onSeeAllFavorites,
                     onBrowseGames = onBrowseGames,

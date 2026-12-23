@@ -1,5 +1,6 @@
 package com.fortind.zenith.people
 
+import com.fortind.zenith.chat.ChatScope
 import com.fortind.zenith.mfm.MfmNode
 import com.fortind.zenith.mfm.MfmParser
 import com.fortind.zenith.net.objects
@@ -68,6 +69,8 @@ data class UserDetail(
     val followsWithReplies: Boolean = false,
     val verifiedLinks: Set<String> = emptySet(),
     val publicReactions: Boolean = false,
+    val canChat: Boolean = true,
+    val chatScope: ChatScope = ChatScope.Everyone,
 ) {
     val id: String get() = user.id
 
@@ -116,6 +119,8 @@ fun parseUserDetail(json: JSONObject): UserDetail? {
         followsWithReplies = json.optBoolean("withReplies"),
         verifiedLinks = json.optJSONArray("verifiedLinks")?.strings().orEmpty().toSet(),
         publicReactions = json.optBoolean("publicReactions"),
+        canChat = json.optBoolean("canChat", true),
+        chatScope = ChatScope.fromApiName(json.optStringOrNull("chatScope")),
     )
 }
 

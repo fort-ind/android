@@ -50,7 +50,7 @@ class AppShortcutsTest {
     @Test
     fun otherCommandKeysAreNotClaimed() {
         assertNull(shortcutFor(KeyEvent.KEYCODE_C, command = true))
-        assertNull(shortcutFor(KeyEvent.KEYCODE_6, command = true))
+        assertNull(shortcutFor(KeyEvent.KEYCODE_7, command = true))
         assertNull(shortcutFor(KeyEvent.KEYCODE_ESCAPE, command = true))
     }
 }

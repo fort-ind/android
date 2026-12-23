@@ -371,12 +371,34 @@ internal fun ReactionAcceptance.labelRes(): Int = when (this) {
 
 private val PickerMaxWidth = 640.dp
 
+interface DrivePickerActions {
+    fun openDriveFolder(folder: DriveFolder)
+
+    fun driveUp()
+
+    fun reloadDrive()
+
+    fun loadMoreDrive()
+
+    fun toggleDriveFile(file: NoteFile, slots: Int)
+
+    fun selectDriveRange(file: NoteFile, slots: Int, attachedIds: Set<String>)
+
+    fun selectAllDrive(slots: Int, attachedIds: Set<String>)
+
+    fun openDriveMenu(fileId: String)
+
+    fun closeDriveMenu()
+
+    fun attachDriveSelection()
+}
+
 @Composable
 internal fun DrivePickerOverlay(
     picker: DrivePickerState,
     attachedIds: Set<String>,
     slots: Int,
-    viewModel: ComposerViewModel,
+    actions: DrivePickerActions,
     onClose: () -> Unit,
 ) {
     val reduceMotion = rememberReduceMotion()
@@ -402,7 +424,7 @@ internal fun DrivePickerOverlay(
             Column(
                 modifier = behindMenu.onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.A && picker.status == DriveStatus.Ready) {
-                        viewModel.selectAllDrive(slots, attachedIds)
+                        actions.selectAllDrive(slots, attachedIds)
                         true
                     } else {
                         false
@@ -413,7 +435,7 @@ internal fun DrivePickerOverlay(
                     TooltipIconButton(
                         label = stringResource(if (picker.path.isEmpty()) R.string.composer_close else R.string.drive_up),
                         icon = if (picker.path.isEmpty()) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
-                        onClick = { if (picker.path.isEmpty()) onClose() else viewModel.driveUp() },
+                        onClick = { if (picker.path.isEmpty()) onClose() else actions.driveUp() },
                     )
                     Text(
                         text = picker.path.lastOrNull()?.name ?: stringResource(R.string.drive_title),
@@ -422,7 +444,7 @@ internal fun DrivePickerOverlay(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
-                    Button(onClick = viewModel::attachDriveSelection, enabled = picker.selected.isNotEmpty()) {
+                    Button(onClick = actions::attachDriveSelection, enabled = picker.selected.isNotEmpty()) {
                         Text(pluralStringResource(R.plurals.drive_attach, picker.selected.size, picker.selected.size))
                     }
                 }
@@ -431,7 +453,7 @@ internal fun DrivePickerOverlay(
                         if (reduceMotion) Text(stringResource(R.string.search_loading)) else LoadingIndicator()
                     }
                     DriveStatus.Failed -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        TextButton(onClick = viewModel::reloadDrive) { Text(stringResource(R.string.drive_retry)) }
+                        TextButton(onClick = actions::reloadDrive) { Text(stringResource(R.string.drive_retry)) }
                     }
                     DriveStatus.Ready -> LazyVerticalGrid(
                         state = driveGrid,
@@ -441,7 +463,7 @@ internal fun DrivePickerOverlay(
                         modifier = Modifier.fillMaxSize().scrollbar(driveGrid).padding(horizontal = 8.dp),
                     ) {
                         items(picker.folders, key = { "folder:${it.id}" }, span = { GridItemSpan(maxLineSpan) }, contentType = { "folder" }) { folder ->
-                            DriveFolderRow(folder) { viewModel.openDriveFolder(folder) }
+                            DriveFolderRow(folder) { actions.openDriveFolder(folder) }
                         }
                         if (picker.folders.isEmpty() && picker.files.isEmpty()) {
                             item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
@@ -460,17 +482,17 @@ internal fun DrivePickerOverlay(
                                 selected = selected || attached,
                                 enabled = !attached && (selected || picker.selected.size < slots),
                                 animate = animateMedia,
-                                onToggle = { viewModel.toggleDriveFile(file, slots) },
-                                onRangeSelect = { viewModel.selectDriveRange(file, slots, attachedIds) },
+                                onToggle = { actions.toggleDriveFile(file, slots) },
+                                onRangeSelect = { actions.selectDriveRange(file, slots, attachedIds) },
                                 onOpenMenu = { tile, point ->
                                     menuAnchor = pickerArea.coordinates?.localPositionOf(tile, point) ?: Offset.Zero
-                                    viewModel.openDriveMenu(file.id)
+                                    actions.openDriveMenu(file.id)
                                 },
                             )
                         }
                         if (!picker.endReached && picker.files.isNotEmpty()) {
                             item(key = "more", span = { GridItemSpan(maxLineSpan) }, contentType = "more") {
-                                TextButton(onClick = viewModel::loadMoreDrive, enabled = !picker.loadingMore) {
+                                TextButton(onClick = actions::loadMoreDrive, enabled = !picker.loadingMore) {
                                     Text(stringResource(R.string.moderation_load_more))
                                 }
                             }
@@ -492,14 +514,14 @@ internal fun DrivePickerOverlay(
                 selected = selected,
                 canSelect = selected || picker.selected.size < slots,
                 onToggle = {
-                    viewModel.toggleDriveFile(menuFile, slots)
-                    viewModel.closeDriveMenu()
+                    actions.toggleDriveFile(menuFile, slots)
+                    actions.closeDriveMenu()
                 },
                 onCopyLink = {
                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(menuFile.name, menuFile.url))) }
-                    viewModel.closeDriveMenu()
+                    actions.closeDriveMenu()
                 },
-                onDismiss = viewModel::closeDriveMenu,
+                onDismiss = actions::closeDriveMenu,
             )
         }
     }

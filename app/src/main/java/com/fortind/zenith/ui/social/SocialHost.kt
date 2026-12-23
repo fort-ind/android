@@ -1,103 +1,11 @@
 package com.fortind.zenith.ui.social
 
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.computedStateOf
-import com.fortind.zenith.ZenithApplication
-import com.fortind.zenith.composer.SharedContent
-import com.fortind.zenith.shortcuts.LauncherShortcut
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import com.fortind.zenith.ui.nav.parseNoteLink
-import com.fortind.zenith.ui.theme.LocalAppSettings
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.Flow
-import java.util.UUID
-import com.fortind.zenith.window.WindowLink
-import com.fortind.zenith.window.WindowEvent
-import com.fortind.zenith.window.ComposerWindowTarget
-import com.fortind.zenith.window.AppWindows
-import com.fortind.zenith.settings.WindowSizeDp
-import com.fortind.zenith.AppContainer
-import androidx.compose.foundation.layout.isCaptionBarVisible
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.activity.compose.LocalActivity
 import android.app.Activity
-import com.fortind.zenith.ui.discovery.AddToListSheet
-import com.fortind.zenith.ui.discovery.CollectionsEventsEffect
-import com.fortind.zenith.ui.discovery.CollectionsViewModel
-import com.fortind.zenith.ui.discovery.DiscoveryViewModel
-import com.fortind.zenith.ui.people.parseTagLink
 import android.content.ClipData
 import android.content.Intent
-import android.os.Build
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.fortind.zenith.R
-import com.fortind.zenith.account.reportNotePrefix
-import com.fortind.zenith.auth.FortInstance
-import com.fortind.zenith.people.UserDetail
-import com.fortind.zenith.people.followState
-import com.fortind.zenith.timeline.MediaKind
-import com.fortind.zenith.timeline.Note
-import com.fortind.zenith.timeline.NoteUser
-import com.fortind.zenith.timeline.TimelineKind
-import com.fortind.zenith.timeline.acceptsOnlyLike
-import com.fortind.zenith.ui.composer.ComposerEvent
-import com.fortind.zenith.ui.composer.ComposerHost
-import com.fortind.zenith.ui.composer.ComposerTarget
-import com.fortind.zenith.ui.composer.messageRes
-import com.fortind.zenith.ui.composer.ComposerViewModel
-import com.fortind.zenith.ui.composer.ReplacedScheduled
-import com.fortind.zenith.ui.scheduled.ScheduledViewModel
-import com.fortind.zenith.ui.absoluteTime
 import android.content.res.Resources
-import com.fortind.zenith.ui.feed.ConfirmBlockDialog
-import com.fortind.zenith.ui.feed.ConfirmDeleteDialog
-import com.fortind.zenith.ui.feed.EditHistoryDialog
-import com.fortind.zenith.ui.feed.DeceptiveLinkDialog
-import com.fortind.zenith.ui.mfm.DeceptiveLink
-import com.fortind.zenith.ui.mfm.LocalDeceptiveLinks
-import com.fortind.zenith.ui.feed.FeedEvent
-import com.fortind.zenith.ui.feed.FeedViewModel
-import com.fortind.zenith.ui.feed.FullscreenVideo
-import com.fortind.zenith.ui.feed.HostedPopups
-import com.fortind.zenith.ui.feed.HostedPopupsLayer
-import com.fortind.zenith.ui.feed.PostDragShadow
-import com.fortind.zenith.ui.feed.ThreadWindowActions
-import com.fortind.zenith.ui.feed.startPostDrag
-import com.fortind.zenith.ui.feed.HoverCardLayer
-import com.fortind.zenith.ui.feed.HoverCards
-import com.fortind.zenith.ui.feed.LocalHoverCards
-import com.fortind.zenith.ui.feed.ImageViewer
-import com.fortind.zenith.ui.feed.LocalHostedPopups
-import com.fortind.zenith.ui.motion.LocalSharedTransitionScope
-import com.fortind.zenith.ui.motion.SharedMotion
+import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -106,30 +14,116 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.isCaptionBarVisible
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.computedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fortind.zenith.AppContainer
+import com.fortind.zenith.R
+import com.fortind.zenith.ZenithApplication
+import com.fortind.zenith.account.reportNotePrefix
+import com.fortind.zenith.auth.FortInstance
+import com.fortind.zenith.composer.SharedContent
+import com.fortind.zenith.people.UserDetail
+import com.fortind.zenith.people.followState
+import com.fortind.zenith.settings.WindowSizeDp
+import com.fortind.zenith.shortcuts.LauncherShortcut
+import com.fortind.zenith.timeline.MediaKind
+import com.fortind.zenith.timeline.Note
+import com.fortind.zenith.timeline.NoteFile
+import com.fortind.zenith.timeline.NoteUser
+import com.fortind.zenith.timeline.Reactions
+import com.fortind.zenith.timeline.TimelineKind
+import com.fortind.zenith.timeline.acceptsOnlyLike
+import com.fortind.zenith.timeline.acceptsSensitiveReactions
+import com.fortind.zenith.ui.absoluteTime
+import com.fortind.zenith.ui.composer.ComposerEvent
+import com.fortind.zenith.ui.composer.ComposerHost
+import com.fortind.zenith.ui.composer.ComposerTarget
+import com.fortind.zenith.ui.composer.ComposerViewModel
+import com.fortind.zenith.ui.composer.ReplacedScheduled
+import com.fortind.zenith.ui.composer.messageRes
+import com.fortind.zenith.ui.discovery.AddToListSheet
+import com.fortind.zenith.ui.discovery.CollectionsEventsEffect
+import com.fortind.zenith.ui.discovery.CollectionsViewModel
+import com.fortind.zenith.ui.discovery.DiscoveryViewModel
+import com.fortind.zenith.ui.feed.ConfirmBlockDialog
+import com.fortind.zenith.ui.feed.ConfirmDeleteDialog
+import com.fortind.zenith.ui.feed.DeceptiveLinkDialog
+import com.fortind.zenith.ui.feed.EditHistoryDialog
+import com.fortind.zenith.ui.feed.FeedEvent
+import com.fortind.zenith.ui.feed.FeedViewModel
+import com.fortind.zenith.ui.feed.FullscreenVideo
+import com.fortind.zenith.ui.feed.HostedPopups
+import com.fortind.zenith.ui.feed.HostedPopupsLayer
+import com.fortind.zenith.ui.feed.HoverCardLayer
+import com.fortind.zenith.ui.feed.HoverCards
+import com.fortind.zenith.ui.feed.ImageViewer
+import com.fortind.zenith.ui.feed.LocalHostedPopups
+import com.fortind.zenith.ui.feed.LocalHoverCards
 import com.fortind.zenith.ui.feed.MuteDurationDialog
 import com.fortind.zenith.ui.feed.NoteCallbacks
 import com.fortind.zenith.ui.feed.NoteEnvironment
+import com.fortind.zenith.ui.feed.PostDragShadow
 import com.fortind.zenith.ui.feed.ReactionPicker
-import com.fortind.zenith.window.rememberMediaWindowOpener
+import com.fortind.zenith.ui.feed.ThreadWindowActions
+import com.fortind.zenith.ui.feed.startPostDrag
 import com.fortind.zenith.ui.media.FeedPlayback
+import com.fortind.zenith.ui.media.NoteFileSaver
 import com.fortind.zenith.ui.media.PictureInPictureVideo
+import com.fortind.zenith.ui.mfm.DeceptiveLink
+import com.fortind.zenith.ui.mfm.LocalDeceptiveLinks
 import com.fortind.zenith.ui.mfm.rememberMfmEnvironment
-import com.fortind.zenith.ui.people.ConfirmFollowChangeDialog
-import com.fortind.zenith.ui.people.ConfirmUnblockDialog
-import com.fortind.zenith.ui.people.ConfirmRemoveFollowerDialog
-import com.fortind.zenith.ui.people.MemoDialog
+import com.fortind.zenith.ui.motion.LocalSharedTransitionScope
+import com.fortind.zenith.ui.motion.SharedMotion
+import com.fortind.zenith.ui.nav.parseNoteLink
 import com.fortind.zenith.ui.people.AchievementsDialog
+import com.fortind.zenith.ui.people.ConfirmFollowChangeDialog
+import com.fortind.zenith.ui.people.ConfirmRemoveFollowerDialog
+import com.fortind.zenith.ui.people.ConfirmUnblockDialog
 import com.fortind.zenith.ui.people.FollowFailure
+import com.fortind.zenith.ui.people.MemoDialog
 import com.fortind.zenith.ui.people.ModerationAction
 import com.fortind.zenith.ui.people.PageKeys
 import com.fortind.zenith.ui.people.PeopleActions
@@ -139,17 +133,26 @@ import com.fortind.zenith.ui.people.ProfileHandle
 import com.fortind.zenith.ui.people.ReportDialog
 import com.fortind.zenith.ui.people.ReportFailure
 import com.fortind.zenith.ui.people.parseProfileLink
+import com.fortind.zenith.ui.people.parseTagLink
 import com.fortind.zenith.ui.rememberAnimateMedia
 import com.fortind.zenith.ui.rememberNow
 import com.fortind.zenith.ui.rememberReduceMotion
+import com.fortind.zenith.ui.scheduled.ScheduledViewModel
+import com.fortind.zenith.ui.theme.LocalAppSettings
+import com.fortind.zenith.window.AppWindows
+import com.fortind.zenith.window.ComposerWindowTarget
+import com.fortind.zenith.window.WindowEvent
+import com.fortind.zenith.window.WindowLink
+import com.fortind.zenith.window.rememberMediaWindowOpener
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import com.fortind.zenith.timeline.Reactions
 
 val LocalNoteEnvironment = compositionLocalOf<NoteEnvironment> { error("LocalNoteEnvironment is provided by SocialHost") }
 
@@ -168,6 +171,7 @@ class SocialUi(
     val collections: CollectionsViewModel,
     val discovery: DiscoveryViewModel,
     val viewer: ViewerControl,
+    val openImage: (NoteFile) -> Unit = {},
 )
 
 @Stable
@@ -188,6 +192,7 @@ fun SocialHost(
     onOpenTag: (String) -> Unit,
     onOpenNoteId: (String) -> Unit = {},
     onOpenScheduled: () -> Unit = {},
+    onMessage: (String) -> Unit = {},
     requestedReplyId: String? = null,
     onRequestedReplyHandled: () -> Unit = {},
     scheduledViewModel: ScheduledViewModel = viewModel(factory = ScheduledViewModel.Factory),
@@ -217,6 +222,7 @@ fun SocialHost(
     val mediaWindowOpener = rememberMediaWindowOpener()
     var viewerNoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewerIndex by rememberSaveable { mutableIntStateOf(0) }
+    var viewerFile by rememberSaveable(stateSaver = NoteFileSaver) { mutableStateOf<NoteFile?>(null) }
     var deleteTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var historyTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var redraftTarget by rememberSaveable { mutableStateOf<String?>(null) }
@@ -355,13 +361,15 @@ fun SocialHost(
         onRemoveFollower = { detail -> removeFollowerTarget = detail.id },
         onEditMemo = { detail -> memoTarget = detail.id },
         onAchievements = { detail -> achievementsTarget = detail.id },
+        onMessage = { user -> onMessage(user.id) },
     )
     val signedIn by rememberUpdatedState(feed.signedIn)
     val closeViewer = {
         motion.closeViewer()
         viewerNoteId = null
+        viewerFile = null
     }
-    val viewerOpenState = rememberUpdatedState(viewerNoteId != null)
+    val viewerOpenState = rememberUpdatedState(viewerNoteId != null || viewerFile != null)
     val closeViewerState = rememberUpdatedState(closeViewer)
     val viewer = remember { ViewerControl(viewerOpenState, closeViewerState) }
     val ui = remember(feedViewModel, composerViewModel, playback, listStates, noteCallbacks, peopleViewModel, peopleActions, pageKeys, collectionsViewModel, discoveryViewModel) {
@@ -386,6 +394,7 @@ fun SocialHost(
             collections = collectionsViewModel,
             discovery = discoveryViewModel,
             viewer = viewer,
+            openImage = { file -> viewerFile = file },
         )
     }
     CollectionsEventsEffect(collectionsViewModel, snackbarHostState)
@@ -403,7 +412,7 @@ fun SocialHost(
         onRequestedReplyHandled()
     }
 
-    val viewerShown = viewerNoteId != null
+    val viewerShown = viewerNoteId != null || viewerFile != null
     val composerUiState = composerViewModel.uiState.collectAsStateWithLifecycle()
     val composerClosed by remember(composerUiState) { computedStateOf { composerUiState.value == null } }
     val dropToPost = rememberDropToPost(
@@ -420,7 +429,7 @@ fun SocialHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .focusProperties { onEnter = { if (viewerNoteId != null) cancelFocusChange() } }
+                    .focusProperties { onEnter = { if (viewerNoteId != null || viewerFile != null) cancelFocusChange() } }
                     .focusGroup()
                     .then(if (viewerShown) Modifier.clearAndSetSemantics {} else Modifier),
             ) {
@@ -440,17 +449,19 @@ fun SocialHost(
             }
             val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
             AnimatedContent(
-                targetState = viewerNoteId?.let { ViewerRequest(it, viewerIndex) },
+                targetState = viewerNoteId?.let { ViewerRequest(it, viewerIndex) } ?: viewerFile?.let { ViewerRequest(null, 0, it) },
                 transitionSpec = {
                     if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None else fadeIn(effects) togetherWith fadeOut(effects)
                 },
                 modifier = Modifier.fillMaxSize(),
-                contentKey = { it?.noteId },
+                contentKey = { it?.key },
                 label = "imageViewer",
             ) { request ->
                 if (request != null) {
-                    val note = feed.findNote(request.noteId)
-                    val images = remember(note) { note?.files?.filter { it.kind == MediaKind.Image }.orEmpty() }
+                    val note = request.noteId?.let(feed::findNote)
+                    val images = remember(note, request.file) {
+                        request.file?.let(::listOf) ?: note?.files?.filter { it.kind == MediaKind.Image }.orEmpty()
+                    }
                     val uriHandler = LocalUriHandler.current
                     val heroSource = remember(request) { motion.imageSource }
                     val returnFocus = remember(request) { motion.returnFocus }
@@ -464,11 +475,13 @@ fun SocialHost(
                         visibility = this,
                         onDismiss = closeViewer,
                         onOpenOriginal = uriHandler::openUri,
-                        onPopOut = mediaWindowOpener?.let { open ->
+                        onPopOut = if (mediaWindowOpener != null && request.noteId != null) {
                             { index: Int ->
                                 closeViewer()
-                                open(request.noteId, index)
+                                mediaWindowOpener(request.noteId, index)
                             }
+                        } else {
+                            null
                         },
                     )
                 }
@@ -495,7 +508,7 @@ fun SocialHost(
             pickerNoteId = null
         } else {
             ReactionPicker(
-                note = note,
+                allowSensitive = note.acceptsSensitiveReactions(),
                 environment = environment,
                 emojis = emojis,
                 unicode = unicode,
@@ -740,7 +753,9 @@ fun SocialHost(
     }
 }
 
-private data class ViewerRequest(val noteId: String, val index: Int)
+private data class ViewerRequest(val noteId: String?, val index: Int, val file: NoteFile? = null) {
+    val key: String? get() = noteId ?: file?.id
+}
 
 @Composable
 private fun rememberTimelineListStates(): Map<TimelineKind, LazyListState> {
@@ -907,6 +922,7 @@ private fun rememberPeopleActions(
     onRemoveFollower: (UserDetail) -> Unit,
     onEditMemo: (UserDetail) -> Unit,
     onAchievements: (UserDetail) -> Unit,
+    onMessage: (NoteUser) -> Unit,
 ): PeopleActions {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -922,6 +938,7 @@ private fun rememberPeopleActions(
     val removeFollower by rememberUpdatedState(onRemoveFollower)
     val editMemo by rememberUpdatedState(onEditMemo)
     val achievements by rememberUpdatedState(onAchievements)
+    val message by rememberUpdatedState(onMessage)
     return remember(people, feed, browser, context, clipboard, haptics) {
         PeopleActions(
             toggleFollow = { detail ->
@@ -949,6 +966,7 @@ private fun rememberPeopleActions(
             removeFollower = { removeFollower(it) },
             editMemo = { editMemo(it) },
             showAchievements = { achievements(it) },
+            message = { message(it) },
             openInBrowser = browser::openUri,
             copyLink = { user ->
                 scope.launch {

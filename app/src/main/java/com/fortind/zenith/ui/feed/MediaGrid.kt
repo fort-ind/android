@@ -100,11 +100,32 @@ private const val VISIBLE_FRACTION_TO_KEEP_PLAYING = 0.25f
 private val NoteFile.hasPreview: Boolean
     get() = kind == MediaKind.Image || kind == MediaKind.Video
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun MediaGrid(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks) {
-    var revealed by rememberSaveable(note.id) { mutableStateOf(false) }
-    val files = note.files
+    MediaGrid(
+        ownerId = note.id,
+        files = note.files,
+        environment = environment,
+        onOpenImage = { index -> callbacks.openMedia(note, index) },
+        onOpenImageInWindow = { index -> callbacks.openMediaInWindow(note, index) },
+        onOpenUrl = callbacks.openUrl,
+    )
+}
+
+data class TileLongPress(val label: String, val action: () -> Unit)
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun MediaGrid(
+    ownerId: String,
+    files: List<NoteFile>,
+    environment: NoteEnvironment,
+    onOpenImage: (Int) -> Unit,
+    onOpenImageInWindow: ((Int) -> Unit)?,
+    onOpenUrl: (String) -> Unit,
+    longPress: TileLongPress? = null,
+) {
+    var revealed by rememberSaveable(ownerId) { mutableStateOf(false) }
     val playback = environment.playback
     val images = remember(files) { files.filter { it.kind == MediaKind.Image } }
     val audio = remember(files, revealed) { files.filter { it.kind == MediaKind.Audio && (!it.isSensitive || revealed) } }
@@ -114,7 +135,7 @@ fun MediaGrid(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks
     val gap = 4.dp
     val heroSource = remember { Any() }.takeIf { environment.animate && environment.motion != null }
     val scope = rememberCoroutineScope()
-    val canPopOut = rememberMediaWindowOpener() != null
+    val openInWindow = onOpenImageInWindow.takeIf { rememberMediaWindowOpener() != null }
     val tile = @Composable { index: Int, modifier: Modifier ->
         val file = shown[index]
         val focus = remember { FocusRequester() }
@@ -129,11 +150,12 @@ fun MediaGrid(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks
             motion = environment.motion,
             heroSource = heroSource,
             focus = focus,
-            onOpenInWindow = if (canPopOut && popOutIndex >= 0 && !(file.isSensitive && !revealed)) {
-                { callbacks.openMediaInWindow(note, popOutIndex) }
+            onOpenInWindow = if (openInWindow != null && popOutIndex >= 0 && !(file.isSensitive && !revealed)) {
+                { openInWindow(popOutIndex) }
             } else {
                 null
             },
+            longPress = longPress,
             onClick = {
                 when {
                     file.isSensitive && !revealed -> revealed = true
@@ -143,20 +165,20 @@ fun MediaGrid(note: Note, environment: NoteEnvironment, callbacks: NoteCallbacks
                         if (motion == null || heroSource == null) {
                             motion?.armViewer(null, focus)
                             motion?.showViewer()
-                            callbacks.openMedia(note, index)
+                            onOpenImage(index)
                         } else {
                             scope.launch {
                                 motion.armViewer(heroSource, focus)
                                 withFrameNanos { }
                                 withFrameNanos { }
                                 motion.showViewer()
-                                callbacks.openMedia(note, index)
+                                onOpenImage(index)
                             }
                         }
                     }
                     file.kind == MediaKind.Video && gridFiles.size == 1 -> playback.play(file)
                     file.kind == MediaKind.Video -> playback.enterFullscreen(file)
-                    else -> callbacks.openUrl(file.url)
+                    else -> onOpenUrl(file.url)
                 }
             },
             modifier = modifier,
@@ -229,6 +251,7 @@ private fun MediaTile(
     heroSource: Any?,
     focus: FocusRequester,
     onOpenInWindow: (() -> Unit)?,
+    longPress: TileLongPress?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -281,8 +304,8 @@ private fun MediaTile(
                 interactionSource = interaction,
                 indication = ripple(),
                 role = if (file.kind == MediaKind.Image) Role.Image else Role.Button,
-                onLongClickLabel = if (draggable) dragLabel else null,
-                onLongClick = if (draggable) ({ touchDrag.start(mediaPayload(context, file)) }) else null,
+                onLongClickLabel = longPress?.label ?: dragLabel.takeIf { draggable },
+                onLongClick = longPress?.action ?: if (draggable) ({ touchDrag.start(mediaPayload(context, file)) }) else null,
                 onClick = onClick,
             )
             .then(if (focused) Modifier.border(3.dp, colors.primary, MaterialTheme.shapes.small) else Modifier)

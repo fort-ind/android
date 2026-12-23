@@ -17,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import com.fortind.zenith.ZenithApplication
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -24,7 +25,7 @@ import org.junit.runner.RunWith
 class SystemNotifierTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val manager = context.getSystemService(NotificationManager::class.java)
-    private val notifier = AndroidSystemNotifier(context)
+    private val notifier = (context.applicationContext as ZenithApplication).container.systemNotifier
     private val holdMillis = InstrumentationRegistry.getArguments().getString("holdMillis")?.toLong() ?: 0L
     private val runId = SystemClock.elapsedRealtimeNanos()
 

@@ -198,7 +198,7 @@ internal fun UserListContent(
                 body = stringResource(R.string.follows_hidden_body),
             )
             UserListStatus.NeedsPermission -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                Box(modifier = Modifier.widthIn(max = 480.dp)) { ReauthorizePrompt() }
+                Box(modifier = Modifier.widthIn(max = 480.dp)) { ReauthorizePrompt(R.string.follows_permission_title, R.string.follows_permission_body) }
             }
             UserListStatus.Failed -> ListMessage(
                 icon = Icons.Outlined.CloudOff,

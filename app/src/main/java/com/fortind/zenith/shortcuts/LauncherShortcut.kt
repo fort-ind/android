@@ -29,7 +29,7 @@ enum class LauncherShortcut(
             AppDestination.NOTIFICATIONS -> NOTIFICATIONS
             AppDestination.PROFILE -> PROFILE
             AppDestination.GAMES -> GAMES
-            AppDestination.HOME, AppDestination.SETTINGS -> null
+            AppDestination.HOME, AppDestination.CHAT, AppDestination.SETTINGS -> null
         }
 
         fun fromId(id: String): LauncherShortcut? = entries.firstOrNull { it.id == id }

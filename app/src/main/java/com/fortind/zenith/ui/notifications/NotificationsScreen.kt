@@ -91,6 +91,7 @@ import com.fortind.zenith.R
 import com.fortind.zenith.ui.nav.claimCaptionBar
 import com.fortind.zenith.auth.FortInstance
 import com.fortind.zenith.notifications.FortNotification
+import com.fortind.zenith.notifications.NotificationType
 import com.fortind.zenith.ui.PrimaryButton
 import com.fortind.zenith.ui.StatusMessage
 import com.fortind.zenith.ui.handCursor
@@ -125,6 +126,7 @@ fun NotificationsScreen(
     onOpenPerson: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenAnnouncements: () -> Unit = {},
+    onOpenChat: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
@@ -142,7 +144,7 @@ fun NotificationsScreen(
         }
     }
 
-    val actions = rememberNotificationActions(snackbarHostState, viewModel, onOpenNote, onOpenPerson = onOpenPerson)
+    val actions = rememberNotificationActions(snackbarHostState, viewModel, onOpenNote, onOpenPerson, onOpenChat)
     val ready = state is NotificationsUiState.Ready
     val titleInCaption = claimCaptionBar(
         navigation = null,
@@ -197,15 +199,20 @@ internal fun rememberNotificationActions(
     viewModel: NotificationsViewModel,
     onOpenNote: (String) -> Unit,
     onOpenPerson: (String) -> Unit,
+    onOpenChat: () -> Unit,
 ): NotificationActions {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val linkCopiedMessage = stringResource(R.string.notifications_link_copied)
 
-    return remember(clipboard, linkCopiedMessage, viewModel, onOpenNote, onOpenPerson) {
+    return remember(clipboard, linkCopiedMessage, viewModel, onOpenNote, onOpenPerson, onOpenChat) {
         NotificationActions(
             open = { notification ->
-                notification.noteId?.let(onOpenNote) ?: notification.actor?.id?.let(onOpenPerson)
+                when {
+                    notification.type == NotificationType.ChatInvitation -> onOpenChat()
+                    notification.noteId != null -> onOpenNote(notification.noteId)
+                    else -> notification.actor?.id?.let(onOpenPerson)
+                }
             },
             openActor = { notification -> notification.actor?.id?.let(onOpenPerson) },
             copyLink = { notification ->

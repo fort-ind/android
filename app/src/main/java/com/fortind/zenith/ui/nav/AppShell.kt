@@ -4,100 +4,68 @@
 
 package com.fortind.zenith.ui.nav
 
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.computedStateOf
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
-import com.fortind.zenith.ui.theme.LocalAppSettings
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.LocalDensity
-import com.fortind.zenith.net.NetworkId
-import com.fortind.zenith.settings.ThemeMode
-import com.fortind.zenith.ui.Cursors
-import com.fortind.zenith.ui.OfflineBanner
-import com.fortind.zenith.ui.handCursor
-import com.fortind.zenith.window.AppWindows
-import com.fortind.zenith.ui.contextMenuTrigger
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.foundation.layout.isCaptionBarVisible
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.annotation.StringRes
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tag
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
-import com.fortind.zenith.timeline.TimelineKind
-import com.fortind.zenith.ui.discovery.HashtagsPage
-import com.fortind.zenith.ui.discovery.SearchResultsPage
-import com.fortind.zenith.ui.discovery.AnnouncementsPage
-import com.fortind.zenith.ui.discovery.TagPage
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
-import androidx.navigation3.scene.Scene
-import com.fortind.zenith.ui.motion.PAGE_MOTION_MS
-import com.fortind.zenith.ui.motion.PageSlideDistance
-import com.fortind.zenith.ui.motion.fadeThrough
-import com.fortind.zenith.ui.motion.pageArrival
-import com.fortind.zenith.ui.motion.pageBack
-import com.fortind.zenith.ui.motion.pageBackPreview
-import com.fortind.zenith.ui.motion.pageForward
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isCaptionBarVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.Badge
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
-import androidx.compose.material3.adaptive.layout.PaneMotionDefaults
-import androidx.compose.material3.adaptive.layout.PaneExpansionState
-import androidx.compose.material3.adaptive.layout.rememberPaneExpansionState
-import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldScope
-import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.PaneExpansionState
+import androidx.compose.material3.adaptive.layout.PaneMotionDefaults
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldScope
+import androidx.compose.material3.adaptive.layout.rememberPaneExpansionState
 import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
+import androidx.compose.material3.adaptive.navigation3.LocalListDetailSceneScope
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -106,24 +74,42 @@ import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigation3.ui.defaultPopTransitionSpec
 import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
@@ -135,17 +121,48 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.window.core.layout.WindowSizeClass
 import com.fortind.zenith.R
 import com.fortind.zenith.ZenithApplication
+import com.fortind.zenith.chat.ConversationKey
+import com.fortind.zenith.net.NetworkId
+import com.fortind.zenith.settings.ThemeMode
 import com.fortind.zenith.shortcuts.LauncherShortcut
 import com.fortind.zenith.shortcuts.LauncherShortcuts
 import com.fortind.zenith.shortcuts.ShortcutTarget
+import com.fortind.zenith.timeline.TimelineKind
+import com.fortind.zenith.ui.Cursors
+import com.fortind.zenith.ui.OfflineBanner
+import com.fortind.zenith.ui.chat.ChatActions
+import com.fortind.zenith.ui.chat.ChatEventsEffect
+import com.fortind.zenith.ui.chat.ChatListPage
+import com.fortind.zenith.ui.chat.ChatPlaceholder
+import com.fortind.zenith.ui.chat.ChatViewModel
+import com.fortind.zenith.ui.chat.ConversationPage
+import com.fortind.zenith.ui.chat.RoomInfoPage
+import com.fortind.zenith.ui.chat.cappedCount
+import com.fortind.zenith.ui.contextMenuTrigger
+import com.fortind.zenith.ui.discovery.AnnouncementsPage
+import com.fortind.zenith.ui.discovery.HashtagsPage
+import com.fortind.zenith.ui.discovery.SearchResultsPage
+import com.fortind.zenith.ui.discovery.TagPage
 import com.fortind.zenith.ui.feed.ThreadPane
-import com.fortind.zenith.ui.feed.ThreadWindowActions
 import com.fortind.zenith.ui.feed.ThreadPlaceholder
+import com.fortind.zenith.ui.feed.ThreadWindowActions
 import com.fortind.zenith.ui.feed.TooltipIconButton
 import com.fortind.zenith.ui.games.GamesScreen
 import com.fortind.zenith.ui.games.GamesViewModel
+import com.fortind.zenith.ui.handCursor
 import com.fortind.zenith.ui.home.HomeDetailPlaceholder
 import com.fortind.zenith.ui.home.HomeScreen
+import com.fortind.zenith.ui.motion.EntryVisibilityScope
+import com.fortind.zenith.ui.motion.LocalSharedTransitionScope
+import com.fortind.zenith.ui.motion.PAGE_MOTION_MS
+import com.fortind.zenith.ui.motion.PageSlideDistance
+import com.fortind.zenith.ui.motion.fadeThrough
+import com.fortind.zenith.ui.motion.pageArrival
+import com.fortind.zenith.ui.motion.pageBack
+import com.fortind.zenith.ui.motion.pageBackPreview
+import com.fortind.zenith.ui.motion.pageForward
+import com.fortind.zenith.ui.motion.rememberThreadBounds
+import com.fortind.zenith.ui.motion.threadBounds
 import com.fortind.zenith.ui.notifications.NotificationsScreen
 import com.fortind.zenith.ui.notifications.NotificationsViewModel
 import com.fortind.zenith.ui.people.FollowListScreen
@@ -156,25 +173,23 @@ import com.fortind.zenith.ui.people.PersonListWidth
 import com.fortind.zenith.ui.people.PersonPage
 import com.fortind.zenith.ui.people.PersonPostsPane
 import com.fortind.zenith.ui.people.rememberPersonLayout
-import com.fortind.zenith.ui.profile.ProfileScreen
-import com.fortind.zenith.ui.scheduled.ScheduledScreen
 import com.fortind.zenith.ui.predictiveBackScale
 import com.fortind.zenith.ui.predictiveBackSeekFraction
+import com.fortind.zenith.ui.profile.ProfileScreen
 import com.fortind.zenith.ui.rememberReduceMotion
-import com.fortind.zenith.ui.motion.EntryVisibilityScope
-import com.fortind.zenith.ui.motion.LocalSharedTransitionScope
-import com.fortind.zenith.ui.motion.rememberThreadBounds
-import com.fortind.zenith.ui.motion.threadBounds
+import com.fortind.zenith.ui.scheduled.ScheduledScreen
 import com.fortind.zenith.ui.settings.SettingsScreen
 import com.fortind.zenith.ui.social.LocalNoteEnvironment
 import com.fortind.zenith.ui.social.SocialHost
 import com.fortind.zenith.ui.social.SocialUi
+import com.fortind.zenith.ui.theme.LocalAppSettings
+import com.fortind.zenith.window.AppWindows
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 
-private const val MAX_BADGE_COUNT = 99
 private val ListPaneWidth = 440.dp
+private val RoomInfoWidth = 360.dp
 private val RailActionMargin = 20.dp
 private val CollapsedRailWidth = 96.dp
 private val SecondaryRailMinHeight = 720.dp
@@ -199,7 +214,7 @@ fun AppShell(
     shortcuts: AppShortcutDispatcher,
 ) {
     val poppedOut = window.poppedOutTab != null
-    val stacks = rememberAppBackStacks(window.poppedOutTab)
+    val stacks = rememberAppBackStacks(window.poppedOutTab, window.poppedOutConversation?.let(AppRoute::Conversation))
     SideEffect(stacks, window.onLeaveTab) { stacks.onLeaveFixedTab = window.onLeaveTab }
     val topRoute = stacks.current.lastOrNull()
     SideEffect(topRoute) { window.onTopRouteChanged(topRoute) }
@@ -210,6 +225,11 @@ fun AppShell(
     val gamesViewModel: GamesViewModel = viewModel(factory = GamesViewModel.Factory)
     val notificationsViewModel: NotificationsViewModel = viewModel(factory = NotificationsViewModel.Factory)
     val unreadCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
+    val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.Factory)
+    val chatInbox = chatViewModel.inbox.collectAsStateWithLifecycle()
+    val unreadChats by remember(chatInbox) { computedStateOf { chatInbox.value.unreadCount } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(chatViewModel, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { chatViewModel.watch() } }
 
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val sizeClass = adaptiveInfo.windowSizeClass
@@ -233,6 +253,7 @@ fun AppShell(
     val hasWideRail = sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_LARGE_LOWER_BOUND)
     val showSideColumn = sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND) &&
         stacks.tab in SideColumnTabs
+    val roomInfoAside = sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND) && !detailCollapsed
     val composeInRail = !poppedOut && hasRail && sizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
     val railExpanded = hasWideRail && !settings.railCollapsed
     val suiteType = when {
@@ -310,7 +331,27 @@ fun AppShell(
         onOpenTag = { tag -> stacks.openTag(tag, app.container.launcherShortcuts) },
         onOpenNoteId = { noteId -> stacks.push(AppRoute.Thread(noteId)) },
         onOpenScheduled = { stacks.openIn(AppDestination.PROFILE, AppRoute.Scheduled) },
+        onMessage = { userId -> stacks.push(AppRoute.Conversation(ConversationKey.Person(userId))) },
     ) { ui ->
+        val chatActions = remember(ui, stacks, canPopOut, window) {
+            ChatActions(
+                open = stacks::showConversation,
+                openInfo = { roomId ->
+                    if (stacks.current.none { it == AppRoute.Conversation(ConversationKey.Room(roomId)) }) {
+                        stacks.showConversation(ConversationKey.Room(roomId))
+                    }
+                    stacks.push(AppRoute.RoomInfo(roomId))
+                },
+                openPerson = ui.callbacks.openProfile,
+                openInWindow = window.onOpenConversationWindow.takeIf { canPopOut },
+            )
+        }
+        ChatEventsEffect(
+            chat = chatViewModel,
+            snackbar = ui.snackbar,
+            onOpen = stacks::showConversation,
+            onRoomLeft = stacks::closeRoom,
+        )
         val feedUiState = ui.feed.uiState.collectAsStateWithLifecycle()
         val signedIn by remember(feedUiState) { computedStateOf { feedUiState.value.signedIn } }
         val feedActive = stacks.tab == AppDestination.HOME || stacks.current.any { it is AppRoute.Thread }
@@ -427,11 +468,18 @@ fun AppShell(
                 }
             },
             navigationItems = {
-                AppDestination.entries.forEach { destination ->
+                AppDestination.entries.filter { hasRail || it != AppDestination.GAMES }.forEach { destination ->
+                    val selected = stacks.tab == destination ||
+                        (!hasRail && destination == AppDestination.HOME && stacks.tab == AppDestination.GAMES)
+                    val badgeCount = when (destination) {
+                        AppDestination.NOTIFICATIONS -> unreadCount
+                        AppDestination.CHAT -> unreadChats
+                        else -> 0
+                    }
                     val poppable = canPopOut && destination in AppWindows.PoppableTabs
                     var menuOpen by remember { mutableStateOf(false) }
                     NavigationSuiteItem(
-                        selected = stacks.tab == destination,
+                        selected = selected,
                         onClick = { stacks.select(destination) },
                         navigationSuiteType = suiteType,
                         modifier = Modifier
@@ -441,11 +489,11 @@ fun AppShell(
                         icon = {
                             Box {
                                 Icon(
-                                    imageVector = if (stacks.tab == destination) destination.selectedIcon else destination.icon,
-                                    contentDescription = if (destination == AppDestination.NOTIFICATIONS && unreadCount > 0) {
-                                        pluralStringResource(R.plurals.nav_notifications_unread, unreadCount, unreadCount)
-                                    } else {
-                                        stringResource(destination.labelRes)
+                                    imageVector = if (selected) destination.selectedIcon else destination.icon,
+                                    contentDescription = when {
+                                        badgeCount == 0 -> stringResource(destination.labelRes)
+                                        destination == AppDestination.CHAT -> pluralStringResource(R.plurals.nav_chat_unread, badgeCount, badgeCount)
+                                        else -> pluralStringResource(R.plurals.nav_notifications_unread, badgeCount, badgeCount)
                                     },
                                 )
                                 DropdownMenu(expanded = menuOpen && poppable, onDismissRequest = { menuOpen = false }) {
@@ -471,8 +519,8 @@ fun AppShell(
                                 ),
                             )
                         },
-                        badge = if (destination == AppDestination.NOTIFICATIONS && unreadCount > 0) {
-                            { Badge { Text(if (unreadCount > MAX_BADGE_COUNT) "$MAX_BADGE_COUNT+" else unreadCount.toString()) } }
+                        badge = if (badgeCount > 0) {
+                            { Badge { Text(cappedCount(badgeCount)) } }
                         } else {
                             null
                         },
@@ -517,6 +565,8 @@ fun AppShell(
                                     showHomeComposeButton = !composeInRail,
                                     gamesViewModel = gamesViewModel,
                                     notificationsViewModel = notificationsViewModel,
+                                    chatPages = ChatPages(chatViewModel, chatActions, roomInfoAside, conversationWindow = window.poppedOutConversation != null),
+                                    gamesInHome = !hasRail && !poppedOut,
                                     backPreview = tabBackPreview,
                                 )
                             }
@@ -536,6 +586,7 @@ fun AppShell(
                                         stacks.push(AppRoute.Person(userId))
                                     }
                                 },
+                                onOpenChat = { stacks.select(AppDestination.CHAT) },
                                 onSeeAllNotifications = { stacks.select(AppDestination.NOTIFICATIONS) },
                                 modifier = Modifier
                                     .width(SideColumnWidth)
@@ -646,6 +697,8 @@ private fun AppNavDisplay(
     showHomeComposeButton: Boolean,
     gamesViewModel: GamesViewModel,
     notificationsViewModel: NotificationsViewModel,
+    chatPages: ChatPages,
+    gamesInHome: Boolean,
     backPreview: Float?,
 ) {
     val holder = rememberSaveableStateHolder()
@@ -704,11 +757,21 @@ private fun AppNavDisplay(
                     showHomeComposeButton = showHomeComposeButton,
                     gamesViewModel = gamesViewModel,
                     notificationsViewModel = notificationsViewModel,
+                    chatPages = chatPages,
+                    gamesInHome = gamesInHome,
                 )
             }
         }
     }
 }
+
+@Immutable
+private data class ChatPages(
+    val viewModel: ChatViewModel,
+    val actions: ChatActions,
+    val infoAside: Boolean,
+    val conversationWindow: Boolean,
+)
 
 private fun AppBackStacks.openTag(tag: String, shortcuts: LauncherShortcuts) {
     shortcuts.reportUsed(ShortcutTarget.tagId(tag))
@@ -726,8 +789,14 @@ private fun TabNavDisplay(
     showHomeComposeButton: Boolean,
     gamesViewModel: GamesViewModel,
     notificationsViewModel: NotificationsViewModel,
+    chatPages: ChatPages,
+    gamesInHome: Boolean,
 ) {
     val reduceMotion = rememberReduceMotion()
+    val currentPadding by rememberUpdatedState(contentPadding)
+    val currentTwoPane by rememberUpdatedState(twoPane)
+    val currentGamesInHome by rememberUpdatedState(gamesInHome)
+    val currentComposeButton by rememberUpdatedState(showHomeComposeButton)
     val sharedScope = LocalSharedTransitionScope.current.takeIf { !reduceMotion }
     val shortcuts = (LocalContext.current.applicationContext as ZenithApplication).container.launcherShortcuts
     val peopleUiState = ui.people.uiState.collectAsStateWithLifecycle()
@@ -740,7 +809,7 @@ private fun TabNavDisplay(
         stacks.select(AppDestination.GAMES)
     }
     val detailPlaceholder: @Composable ThreePaneScaffoldScope.() -> Unit = {
-        Padded(contentPadding) {
+        Padded(currentPadding) {
             val listRoute = stacks.stack(tab).lastOrNull { it.isListPane }
             val personUserId = when (listRoute) {
                 is AppRoute.Person -> listRoute.userId
@@ -750,6 +819,7 @@ private fun TabNavDisplay(
             }
             when {
                 listRoute == AppRoute.Home -> HomeDetailPlaceholder(ui, browseGames, seeAllFavorites)
+                listRoute == AppRoute.Chat -> ChatPlaceholder(chatPages.viewModel)
                 personLayout == PersonLayout.Split && personUserId != null -> PersonPostsPane(
                     userId = personUserId,
                     ui = ui,
@@ -813,11 +883,12 @@ private fun TabNavDisplay(
                     key = route,
                     metadata = listMetadata,
                 ) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         HomeScreen(
                             ui = ui,
-                            twoPane = twoPane,
-                            showComposeButton = showHomeComposeButton,
+                            twoPane = currentTwoPane,
+                            gamesInHome = currentGamesInHome,
+                            showComposeButton = currentComposeButton,
                             onBrowseGames = browseGames,
                             onSeeAllFavorites = seeAllFavorites,
                             onOpenSearch = { query -> stacks.push(AppRoute.Search(query)) },
@@ -827,14 +898,61 @@ private fun TabNavDisplay(
                         )
                     }
                 }
+                AppRoute.Chat -> NavEntry(key = route, metadata = listMetadata) {
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
+                        ChatListPage(
+                            ui = ui,
+                            chat = chatPages.viewModel,
+                            actions = chatPages.actions,
+                            opened = stacks.stack(tab).lastOrNull { it is AppRoute.Conversation }?.let { (it as AppRoute.Conversation).key },
+                            twoPane = currentTwoPane,
+                            showNewChatButton = currentComposeButton,
+                        )
+                    }
+                }
+                is AppRoute.Conversation -> NavEntry(
+                    key = route,
+                    metadata = if (chatPages.conversationWindow) emptyMap() else ListDetailSceneStrategy.detailPane() + mapOf(DetailPaneMarker to true),
+                ) {
+                    val alone = !currentTwoPane || chatPages.conversationWindow
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.Detail.takeUnless { chatPages.conversationWindow }, arrivals, route) {
+                        ConversationPage(
+                            key = route.key,
+                            ui = ui,
+                            chat = chatPages.viewModel,
+                            actions = chatPages.actions,
+                            onBack = if (alone && stack.size > 1) ({ stacks.pop() }) else null,
+                        )
+                    }
+                }
+                is AppRoute.RoomInfo -> {
+                    val aside = chatPages.infoAside && !chatPages.conversationWindow
+                    val role = when {
+                        chatPages.conversationWindow -> null
+                        aside -> ListDetailPaneScaffoldRole.Extra
+                        else -> ListDetailPaneScaffoldRole.Detail
+                    }
+                    NavEntry(
+                        key = route,
+                        metadata = when {
+                            chatPages.conversationWindow -> emptyMap()
+                            aside -> ListDetailSceneStrategy.extraPane() + ListDetailSceneStrategy.preferredPaneSize(width = RoomInfoWidth)
+                            else -> ListDetailSceneStrategy.detailPane() + mapOf(DetailPaneMarker to true)
+                        },
+                    ) {
+                        EntryPage(currentPadding, role, arrivals, route) {
+                            RoomInfoPage(route.roomId, chatPages.viewModel, chatPages.actions, sidePane = aside, onBack = { stacks.pop() })
+                        }
+                    }
+                }
                 AppRoute.Games -> NavEntry(route) {
-                    EntryPage(contentPadding, null, arrivals, route) { GamesScreen(viewModel = gamesViewModel) }
+                    EntryPage(currentPadding, null, arrivals, route) { GamesScreen(viewModel = gamesViewModel) }
                 }
                 AppRoute.Notifications -> NavEntry(
                     key = route,
                     metadata = listMetadata,
                 ) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         NotificationsScreen(
                             viewModel = notificationsViewModel,
                             onOpenNote = { noteId -> stacks.push(AppRoute.Thread(noteId)) },
@@ -846,6 +964,7 @@ private fun TabNavDisplay(
                                 }
                             },
                             onOpenAnnouncements = { stacks.push(AppRoute.Announcements) },
+                            onOpenChat = { stacks.select(AppDestination.CHAT) },
                         )
                     }
                 }
@@ -853,7 +972,7 @@ private fun TabNavDisplay(
                     key = route,
                     metadata = if (myUserId != null) personMetadata else emptyMap(),
                 ) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         ProfileScreen(
                             ui = ui,
                             onEditProfile = stacks::openEditProfile,
@@ -863,13 +982,13 @@ private fun TabNavDisplay(
                     }
                 }
                 AppRoute.Announcements -> NavEntry(route) {
-                    EntryPage(contentPadding, null, arrivals, route) { AnnouncementsPage(ui = ui, onBack = { stacks.pop() }) }
+                    EntryPage(currentPadding, null, arrivals, route) { AnnouncementsPage(ui = ui, onBack = { stacks.pop() }) }
                 }
                 AppRoute.Scheduled -> NavEntry(route) {
-                    EntryPage(contentPadding, null, arrivals, route) { ScheduledScreen(ui = ui, onBack = { stacks.pop() }) }
+                    EntryPage(currentPadding, null, arrivals, route) { ScheduledScreen(ui = ui, onBack = { stacks.pop() }) }
                 }
                 is AppRoute.Settings -> NavEntry(key = route, contentKey = "settings") {
-                    EntryPage(contentPadding, null, arrivals, route) {
+                    EntryPage(currentPadding, null, arrivals, route) {
                         SettingsScreen(
                             editProfileRequested = route.openEditProfile,
                             onEditProfileHandled = stacks::editProfileHandled,
@@ -877,7 +996,7 @@ private fun TabNavDisplay(
                     }
                 }
                 is AppRoute.Person -> NavEntry(key = route, metadata = personMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         PersonPage(
                             userId = route.userId,
                             ui = ui,
@@ -887,7 +1006,7 @@ private fun TabNavDisplay(
                     }
                 }
                 is AppRoute.PersonHandle -> NavEntry(key = route, metadata = personMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) {
                         PersonByHandlePage(
                             username = route.username,
                             host = route.host,
@@ -898,7 +1017,7 @@ private fun TabNavDisplay(
                     }
                 }
                 is AppRoute.FollowList -> NavEntry(route) {
-                    EntryPage(contentPadding, null, arrivals, route) {
+                    EntryPage(currentPadding, null, arrivals, route) {
                         FollowListScreen(
                             userId = route.userId,
                             initialKind = route.kind,
@@ -909,13 +1028,13 @@ private fun TabNavDisplay(
                     }
                 }
                 is AppRoute.Tag -> NavEntry(key = route, metadata = listMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { TagPage(route.tag, ui, onBack = { stacks.pop() }) }
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { TagPage(route.tag, ui, onBack = { stacks.pop() }) }
                 }
                 is AppRoute.Search -> NavEntry(key = route, metadata = listMetadata) {
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { SearchResultsPage(route.query, route.people, ui, onBack = { stacks.pop() }, onOpenPerson = { stacks.push(AppRoute.Person(it.id)) }) }
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.List, arrivals, route) { SearchResultsPage(route.query, route.people, ui, onBack = { stacks.pop() }, onOpenPerson = { stacks.push(AppRoute.Person(it.id)) }) }
                 }
                 AppRoute.Hashtags -> NavEntry(route) {
-                    EntryPage(contentPadding, null, arrivals, route) {
+                    EntryPage(currentPadding, null, arrivals, route) {
                         HashtagsPage(
                             discovery = ui.discovery,
                             onOpenTag = { tag -> stacks.openTag(tag, shortcuts) },
@@ -928,12 +1047,12 @@ private fun TabNavDisplay(
                     metadata = ListDetailSceneStrategy.detailPane() + mapOf(DetailPaneMarker to true, ThreadNoteIdKey to route.noteId),
                 ) {
                     val feed by ui.feed.uiState.collectAsStateWithLifecycle()
-                    EntryPage(contentPadding, ListDetailPaneScaffoldRole.Detail, arrivals, route) {
+                    EntryPage(currentPadding, ListDetailPaneScaffoldRole.Detail, arrivals, route) {
                         ThreadPane(
                             thread = feed.thread?.takeIf { it.noteId == route.noteId },
                             environment = LocalNoteEnvironment.current,
                             callbacks = ui.callbacks,
-                            twoPane = twoPane,
+                            twoPane = currentTwoPane,
                             onBack = { stacks.pop() },
                             onRetry = { ui.feed.openThread(route.noteId) },
                             onLoadMoreReplies = ui.feed::loadMoreReplies,

@@ -28,6 +28,12 @@ data class LocalMedia(
         }
 }
 
+private val StagedPrefix = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?=.)")
+
+internal fun stagedNameOf(name: String): String = "${UUID.randomUUID()}-$name"
+
+internal fun originalNameOfStaged(name: String): String = name.replaceFirst(StagedPrefix, "")
+
 interface MediaReader {
     fun describe(uri: String): LocalMedia?
 
@@ -75,7 +81,7 @@ class ContentResolverMediaReader(
         return try {
             val dir = stagingDir()
             dir.mkdirs()
-            val target = File(dir, "${UUID.randomUUID()}-${media.stageName()}")
+            val target = File(dir, stagedNameOf(media.stageName()))
             val copied = try {
                 open(uri).use { input -> target.outputStream().use { copyAtMost(input, it, STAGE_LIMIT_BYTES) } }
             } catch (e: IOException) {
@@ -120,7 +126,8 @@ class ContentResolverMediaReader(
     private fun describeFile(parsed: Uri): LocalMedia? {
         val file = parsed.path?.let(::File)?.takeIf { it.isFile } ?: return null
         val mime = mimeFromName(file.name) ?: return null
-        return LocalMedia(parsed.toString(), file.name, mime, file.length())
+        val name = if (file.parentFile == stagingDir()) originalNameOfStaged(file.name) else file.name
+        return LocalMedia(parsed.toString(), name, mime, file.length())
     }
 
     private fun measure(uri: String): Long = try {

@@ -3,16 +3,19 @@ package com.fortind.zenith.ui.nav
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.fortind.zenith.R
+import com.fortind.zenith.chat.ConversationKey
 import com.fortind.zenith.people.FollowListKind
 import com.fortind.zenith.ui.icons.GamesIcon
 
@@ -22,6 +25,7 @@ enum class AppDestination(
     val selectedIcon: ImageVector,
 ) {
     HOME(R.string.nav_home, Icons.Outlined.Home, Icons.Filled.Home),
+    CHAT(R.string.nav_chat, Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble),
     GAMES(R.string.nav_games, Icons.Outlined.SportsEsports, GamesIcon),
     NOTIFICATIONS(R.string.nav_notifications, Icons.Outlined.Notifications, Icons.Filled.Notifications),
     PROFILE(R.string.nav_profile, Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle),
@@ -31,6 +35,7 @@ enum class AppDestination(
     val root: AppRoute
         get() = when (this) {
             HOME -> AppRoute.Home
+            CHAT -> AppRoute.Chat
             GAMES -> AppRoute.Games
             NOTIFICATIONS -> AppRoute.Notifications
             PROFILE -> AppRoute.Profile
@@ -42,13 +47,26 @@ sealed interface AppRoute {
     fun encode(): String
 
     val isDetailPage: Boolean
-        get() = this is Thread || this is Person || this is PersonHandle || this is FollowList || this is Tag || this is Search || this is Hashtags || this is Scheduled || this is Announcements
+        get() = this is Thread || this is Person || this is PersonHandle || this is FollowList || this is Tag || this is Search || this is Hashtags || this is Scheduled || this is Announcements ||
+            this is Conversation || this is RoomInfo
 
     val isListPane: Boolean
-        get() = this is Home || this is Notifications || this is Profile || this is Person || this is PersonHandle || this is Tag || this is Search
+        get() = this is Home || this is Chat || this is Notifications || this is Profile || this is Person || this is PersonHandle || this is Tag || this is Search
 
     data object Home : AppRoute {
         override fun encode() = "home"
+    }
+
+    data object Chat : AppRoute {
+        override fun encode() = "chat"
+    }
+
+    data class Conversation(val key: ConversationKey) : AppRoute {
+        override fun encode() = "$CONVERSATION_PREFIX${key.encode()}"
+    }
+
+    data class RoomInfo(val roomId: String) : AppRoute {
+        override fun encode() = "$ROOM_INFO_PREFIX$roomId"
     }
 
     data object Games : AppRoute {
@@ -104,6 +122,8 @@ sealed interface AppRoute {
     }
 
     companion object {
+        private const val CONVERSATION_PREFIX = "conversation:"
+        private const val ROOM_INFO_PREFIX = "roominfo:"
         private const val TAG_PREFIX = "tag:"
         private const val SEARCH_PREFIX = "search:"
         private const val PEOPLE_SEARCH_PREFIX = "searchpeople:"
@@ -118,6 +138,7 @@ sealed interface AppRoute {
 
         fun decode(encoded: String): AppRoute? = when {
             encoded == "home" -> Home
+            encoded == "chat" -> Chat
             encoded == "games" -> Games
             encoded == "notifications" -> Notifications
             encoded == "profile" -> Profile
@@ -126,6 +147,8 @@ sealed interface AppRoute {
             encoded == "hashtags" -> Hashtags
             encoded == "scheduled" -> Scheduled
             encoded == "announcements" -> Announcements
+            encoded.startsWith(CONVERSATION_PREFIX) -> ConversationKey.decode(encoded.removePrefix(CONVERSATION_PREFIX))?.let(::Conversation)
+            encoded.startsWith(ROOM_INFO_PREFIX) -> encoded.removePrefix(ROOM_INFO_PREFIX).takeIf(::isValidNoteId)?.let(::RoomInfo)
             encoded.startsWith(TAG_PREFIX) -> encoded.removePrefix(TAG_PREFIX).takeIf(String::isNotEmpty)?.let(::Tag)
             encoded.startsWith(SEARCH_PREFIX) -> encoded.removePrefix(SEARCH_PREFIX).takeIf(String::isNotEmpty)?.let { Search(it) }
             encoded.startsWith(PEOPLE_SEARCH_PREFIX) ->

@@ -46,7 +46,7 @@ class LockScreenHoldDeviceTest {
             isDirect = false,
             hasMyReaction = false,
         )
-        runBlocking { AndroidSystemNotifier(context).show(listOf(mention), setOf(QuickAction.Reply, QuickAction.Like)) }
+        runBlocking { (context.applicationContext as ZenithApplication).container.systemNotifier.show(listOf(mention), setOf(QuickAction.Reply, QuickAction.Like)) }
     }
 
     @Test

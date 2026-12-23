@@ -115,7 +115,7 @@ internal fun WebhooksSettings(snackbarHostState: SnackbarHostState, viewModel: W
     when (state.status) {
         WebhooksStatus.Idle, WebhooksStatus.Loading -> FeedLoading(Modifier.fillMaxWidth().padding(24.dp))
         WebhooksStatus.SignedOut -> Text(stringResource(R.string.webhooks_signed_out), style = MaterialTheme.typography.bodyLarge)
-        WebhooksStatus.NeedsPermission -> ReauthorizePrompt()
+        WebhooksStatus.NeedsPermission -> ReauthorizePrompt(R.string.webhooks_permission_title, R.string.webhooks_permission_body)
         WebhooksStatus.Failed -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             TextButton(onClick = viewModel::refresh) { Text(stringResource(R.string.webhooks_failed)) }
         }

@@ -85,6 +85,32 @@ class MfmEnvironment(
 
     fun writtenBy(author: NoteUser, emojiUrl: (String) -> String, mentionHandles: List<String> = emptyList()) =
         MfmEnvironment(emojiUrl, animate, linkStyles, codeBackground, subtleColor, accentColor, spoilerColor, spoilerTextColor, hiddenTextLabel, unixTimeLabel, measurer, author.host, mentionHandles)
+
+    fun onContainer(content: Color, container: Color): MfmEnvironment = MfmEnvironment(
+        emojiUrl = emojiUrl,
+        animate = animate,
+        linkStyles = underlinedLinks(content),
+        codeBackground = content.copy(alpha = 0.16f),
+        subtleColor = content,
+        accentColor = content,
+        spoilerColor = content,
+        spoilerTextColor = container,
+        hiddenTextLabel = hiddenTextLabel,
+        unixTimeLabel = unixTimeLabel,
+        measurer = measurer,
+        authorHost = authorHost,
+        mentionHandles = mentionHandles,
+    )
+}
+
+private fun underlinedLinks(color: Color): TextLinkStyles {
+    val link = SpanStyle(color = color, textDecoration = TextDecoration.Underline)
+    return TextLinkStyles(
+        style = link,
+        focusedStyle = link.copy(background = color.copy(alpha = 0.16f)),
+        hoveredStyle = link.copy(background = color.copy(alpha = 0.08f)),
+        pressedStyle = link.copy(background = color.copy(alpha = 0.24f)),
+    )
 }
 
 internal fun mentionUrl(mention: MfmMention, authorHost: String?, mentionHandles: List<String> = emptyList()): String {
@@ -98,16 +124,10 @@ fun rememberMfmEnvironment(emojiUrl: (String) -> String, animate: Boolean): MfmE
     val resources = LocalResources.current
     val measurer = rememberTextMeasurer()
     return remember(emojiUrl, animate, colors, resources, measurer) {
-        val link = SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline)
         MfmEnvironment(
             emojiUrl = emojiUrl,
             animate = animate,
-            linkStyles = TextLinkStyles(
-                style = link,
-                focusedStyle = link.copy(background = colors.primary.copy(alpha = 0.16f)),
-                hoveredStyle = link.copy(background = colors.primary.copy(alpha = 0.08f)),
-                pressedStyle = link.copy(background = colors.primary.copy(alpha = 0.24f)),
-            ),
+            linkStyles = underlinedLinks(colors.primary),
             codeBackground = colors.surfaceContainerHighest,
             subtleColor = colors.onSurfaceVariant,
             accentColor = colors.primary,

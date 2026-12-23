@@ -31,7 +31,7 @@ fun parseMainChannelEvent(type: String, body: JSONObject?): NotificationStreamEv
 
 class StreamingNotificationStream(private val streaming: MisskeyStreaming) : NotificationStream {
     override fun events(token: String): Flow<NotificationStreamEvent> =
-        streaming.connection(token).channel("main").mapNotNull { event ->
+        streaming.connection(token).main.mapNotNull { event ->
             when (event) {
                 ChannelEvent.Connected -> NotificationStreamEvent.Connected
                 is ChannelEvent.Message -> parseMainChannelEvent(event.type, event.body)

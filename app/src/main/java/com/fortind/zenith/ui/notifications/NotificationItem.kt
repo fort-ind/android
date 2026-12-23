@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
@@ -407,5 +408,6 @@ private fun NotificationType.icon(): ImageVector = when (this) {
     NotificationType.ExportCompleted -> Icons.Default.Download
     NotificationType.ScheduledNotePosted -> Icons.Default.Schedule
     NotificationType.ScheduledNoteFailed -> Icons.Default.Warning
+    NotificationType.ChatInvitation -> Icons.Default.Forum
     NotificationType.Test, NotificationType.App, NotificationType.Other -> Icons.Default.Notifications
 }

@@ -222,7 +222,7 @@ private val Attachment.canMarkUp: Boolean
     get() = phase == AttachmentPhase.Ready && media.kind == MediaKind.Image && media.mimeType != "image/gif"
 
 @Composable
-private fun AttachmentThumbnail(attachment: Attachment, animate: Boolean) {
+internal fun AttachmentThumbnail(attachment: Attachment, animate: Boolean) {
     val media = attachment.media
     when (media.kind) {
         MediaKind.Image -> NetworkImage(
@@ -362,7 +362,7 @@ private fun BoxScope.ReadyBadges(attachment: Attachment, onEditDetails: () -> Un
 }
 
 @Composable
-private fun failureText(attachment: Attachment): String {
+internal fun failureText(attachment: Attachment): String {
     val context = LocalContext.current
     return when (attachment.failure) {
         AttachmentFailure.TooLarge -> stringResource(R.string.attachment_too_large, Formatter.formatShortFileSize(context, attachment.media.sizeBytes))

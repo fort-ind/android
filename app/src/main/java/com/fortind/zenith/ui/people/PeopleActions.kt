@@ -21,6 +21,7 @@ class PeopleActions(
     val removeFollower: (UserDetail) -> Unit = {},
     val editMemo: (UserDetail) -> Unit = {},
     val showAchievements: (UserDetail) -> Unit = {},
+    val message: (NoteUser) -> Unit = {},
 )
 
 class PageKeyTarget(val onRefresh: () -> Unit, val onMoveTab: (Int) -> Unit)

@@ -107,6 +107,7 @@ class SettingsViewModelTest {
         assertEquals(
             setOf(
                 NotificationCategory.Mentions,
+                NotificationCategory.Chat,
                 NotificationCategory.Renotes,
                 NotificationCategory.Follows,
                 NotificationCategory.Other,

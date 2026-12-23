@@ -71,9 +71,7 @@ import com.fortind.zenith.emoji.CustomEmoji
 import com.fortind.zenith.emoji.EmojiIndex
 import com.fortind.zenith.emoji.UnicodeEmojiGroup
 import com.fortind.zenith.emoji.search
-import com.fortind.zenith.timeline.Note
 import com.fortind.zenith.timeline.Reactions
-import com.fortind.zenith.timeline.acceptsSensitiveReactions
 import com.fortind.zenith.ui.mfm.CustomEmojiImage
 import com.fortind.zenith.ui.pointerHover
 import com.fortind.zenith.ui.scrollbar
@@ -92,7 +90,7 @@ private sealed interface PickerEntry {
 
 @Composable
 fun ReactionPicker(
-    note: Note,
+    allowSensitive: Boolean,
     environment: NoteEnvironment,
     emojis: EmojiIndex?,
     unicode: List<UnicodeEmojiGroup>,
@@ -100,10 +98,11 @@ fun ReactionPicker(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
     anchor: Rect?,
+    title: String = stringResource(R.string.picker_title),
 ) {
     val wide = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val content: @Composable (Modifier) -> Unit = { modifier ->
-        ReactionPickerContent(note, environment, emojis, unicode, recent, onPick, onDismiss, modifier)
+        ReactionPickerContent(title, allowSensitive, environment, emojis, unicode, recent, onPick, onDismiss, modifier)
     }
     if (wide) {
         ReactionPickerPopup(anchor, onDismiss, content)
@@ -179,7 +178,8 @@ private val PopupPickerInset = 14.dp
 
 @Composable
 private fun ReactionPickerContent(
-    note: Note,
+    title: String,
+    allowSensitive: Boolean,
     environment: NoteEnvironment,
     emojis: EmojiIndex?,
     unicode: List<UnicodeEmojiGroup>,
@@ -189,7 +189,6 @@ private fun ReactionPickerContent(
     modifier: Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val allowSensitive = note.acceptsSensitiveReactions()
     val custom = remember(emojis, allowSensitive) {
         emojis?.emojis?.filter { !it.restricted && (allowSensitive || !it.isSensitive) }.orEmpty()
     }
@@ -227,7 +226,7 @@ private fun ReactionPickerContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            stringResource(R.string.picker_title),
+            title,
             style = MaterialTheme.typography.titleLargeEmphasized,
             modifier = Modifier.semantics { heading() },
         )
