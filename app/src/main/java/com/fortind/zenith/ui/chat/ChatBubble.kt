@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -80,6 +81,7 @@ import com.fortind.zenith.chat.ReactionChip
 import com.fortind.zenith.chat.reactionChips
 import com.fortind.zenith.mfm.MfmNode
 import com.fortind.zenith.mfm.MfmParser
+import com.fortind.zenith.mfm.MfmText
 import com.fortind.zenith.timeline.NoteFile
 import com.fortind.zenith.timeline.NoteUser
 import com.fortind.zenith.timeline.Reactions
@@ -257,6 +259,10 @@ private fun BubbleBody(
     val nodes: List<MfmNode> = message?.textMfm ?: remember(outgoingText) { outgoingText?.let(MfmParser::parse).orEmpty() }
     val hasText = nodes.isNotEmpty()
     val file = message?.file ?: row.outgoing?.file
+    val unavailable = message != null && !hasText && file == null
+    val unavailableText = stringResource(R.string.chat_file_unavailable)
+    val shownNodes = if (unavailable) remember(unavailableText) { listOf(MfmText(unavailableText)) } else nodes
+    val hasMenu = message != null && (hasText || row.mine || canReact)
     val bounds = { coordinates[0]?.takeIf { it.isAttached }?.boundsInWindow() }
     val messageActions = if (message == null) {
         emptyList()
@@ -271,7 +277,7 @@ private fun BubbleBody(
         modifier = Modifier
             .hostedPopupAnchor(anchor)
             .onPlaced { coordinates[0] = it }
-            .contextMenuTrigger(enabled = message != null) { menuAt = it },
+            .contextMenuTrigger(enabled = hasMenu) { menuAt = it },
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -281,7 +287,7 @@ private fun BubbleBody(
                 Box(
                     modifier = Modifier
                         .widthIn(max = MediaMaxWidth)
-                        .pointerInput(message != null) { detectTapGestures(onLongPress = { if (message != null) menuAt = DpOffset.Zero }) },
+                        .pointerInput(hasMenu) { detectTapGestures(onLongPress = { if (hasMenu) menuAt = DpOffset.Zero }) },
                 ) {
                     MediaGrid(
                         ownerId = row.key,
@@ -290,7 +296,7 @@ private fun BubbleBody(
                         onOpenImage = { callbacks.openImage(file) },
                         onOpenImageInWindow = null,
                         onOpenUrl = callbacks.openUrl,
-                        longPress = if (message != null) TileLongPress(menuLabel) { menuAt = DpOffset.Zero } else null,
+                        longPress = if (hasMenu) TileLongPress(menuLabel) { menuAt = DpOffset.Zero } else null,
                     )
                 }
             }
@@ -310,17 +316,17 @@ private fun BubbleBody(
                         .clip(shape)
                         .combinedClickable(
                             onClickLabel = stringResource(R.string.chat_message_time),
-                            onLongClickLabel = menuLabel,
-                            onLongClick = { if (message != null) menuAt = DpOffset.Zero },
+                            onLongClickLabel = menuLabel.takeIf { hasMenu },
+                            onLongClick = if (hasMenu) ({ menuAt = DpOffset.Zero }) else null,
                             onClick = { showTime = !showTime },
                         )
                         .semantics { if (messageActions.isNotEmpty()) customActions = messageActions }
                         .testTag("chat:bubble"),
                 ) {
                     MfmContent(
-                        nodes = nodes,
+                        nodes = shownNodes,
                         environment = written,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.let { if (unavailable) it.copy(fontStyle = FontStyle.Italic) else it },
                         color = content,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
@@ -336,7 +342,7 @@ private fun BubbleBody(
             }
         }
         if (message != null) {
-            HostedPopup(anchor, menuAt != null) {
+            HostedPopup(anchor, hasMenu && menuAt != null) {
                 DropdownMenu(expanded = true, onDismissRequest = { menuAt = null }, offset = menuAt ?: DpOffset.Zero) {
                     if (canReact && !row.mine) {
                         QuickReactions(recentReactions, environment) { reaction ->

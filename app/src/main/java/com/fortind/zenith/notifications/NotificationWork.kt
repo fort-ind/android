@@ -353,6 +353,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
     private suspend fun handleChat(context: Context, intent: Intent, key: ConversationKey, held: Boolean) {
         val container = context.container
         if (intent.action == ACTION_CHAT_READ) {
+            if (held) return
             container.chatNotifier.cancel(key)
             container.notificationWork.enqueueChatRead(key)
             return

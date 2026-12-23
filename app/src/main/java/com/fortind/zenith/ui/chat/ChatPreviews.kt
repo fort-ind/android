@@ -59,6 +59,7 @@ private val Rows = chatRows(
         message(4, null, 4, "Saturday works. Is `co-op` still broken? See https://example.com/issues"),
         message(5, null, 5, "```kt\nval ready = true\n```"),
         message(6, Amy, 12, "Count me in"),
+        message(7, Amy, 13, "").copy(text = null),
     ),
     outgoing = listOf(
         OutgoingMessage("a", START + 14 * MINUTE, "Great, I'll book it", null),

@@ -29,8 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -91,7 +89,16 @@ fun NewChatDialog(chat: ChatViewModel, inbox: ChatInboxState, onOpen: (NoteUser)
     val name = rememberTextFieldState()
     val description = rememberTextFieldState()
     val created = uiState.roomCreation == RoomCreationState.Created
-    LaunchedEffect(created) { if (created) onDismiss() }
+    val discard = {
+        chat.peopleText.clearText()
+        chat.discardRoomDraft()
+    }
+    LaunchedEffect(created) {
+        if (created) {
+            chat.peopleText.clearText()
+            onDismiss()
+        }
+    }
     DisposableEffect(chat) {
         onDispose { chat.resetRoomCreation() }
     }
@@ -99,7 +106,10 @@ fun NewChatDialog(chat: ChatViewModel, inbox: ChatInboxState, onOpen: (NoteUser)
         title = stringResource(if (makingRoom) R.string.chat_new_room else R.string.chat_new),
         onBack = if (makingRoom) ({ makingRoom = false }) else null,
         chat = chat,
-        onDismiss = onDismiss,
+        onDismiss = {
+            discard()
+            onDismiss()
+        },
     ) {
         if (makingRoom) {
             NewRoomForm(chat, inbox, uiState, name, description)
@@ -108,7 +118,10 @@ fun NewChatDialog(chat: ChatViewModel, inbox: ChatInboxState, onOpen: (NoteUser)
                 chat = chat,
                 inbox = inbox,
                 excluded = emptySet(),
-                onPick = onOpen,
+                onPick = { user ->
+                    discard()
+                    onOpen(user)
+                },
                 header = {
                     SegmentedListItem(
                         onClick = { makingRoom = true },
@@ -132,6 +145,7 @@ fun InviteDialog(chat: ChatViewModel, inbox: ChatInboxState, excluded: Set<Strin
             inbox = inbox,
             excluded = excluded,
             onPick = { user ->
+                chat.peopleText.clearText()
                 onInvite(user)
                 onDismiss()
             },
@@ -247,12 +261,13 @@ private fun ColumnScope.NewRoomForm(
     if (uiState.roomCreation == RoomCreationState.Failed) {
         Text(stringResource(R.string.chat_action_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
     }
-    Button(
+    BusyButton(
+        label = stringResource(R.string.chat_room_create),
+        busy = creating || ChatViewModel.CREATE_ROOM in uiState.busy,
+        enabled = valid,
         onClick = { chat.createRoom(name.text.toString(), description.text.toString(), invitees) },
-        enabled = valid && !creating,
-        shapes = ButtonDefaults.shapes(),
         modifier = Modifier.align(Alignment.End).padding(vertical = 16.dp).testTag("chat:createRoom"),
-    ) { Text(stringResource(R.string.chat_room_create)) }
+    )
 }
 
 @Composable

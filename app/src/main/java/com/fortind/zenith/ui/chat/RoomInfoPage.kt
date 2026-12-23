@@ -81,7 +81,14 @@ fun RoomInfoPage(roomId: String, chat: ChatViewModel, actions: ChatActions, side
     var inviting by rememberSaveable(roomId) { mutableStateOf(false) }
     var leaving by rememberSaveable(roomId) { mutableStateOf(false) }
     val owned = room != null && room.ownerId == inbox.myUserId
-    LaunchedEffect(chat, roomId, inbox.access) { chat.loadRoom(roomId) }
+    LaunchedEffect(chat, roomId, inbox.access, owned) { chat.loadRoom(roomId, owned) }
+    val saved = roomId in uiState.savedRooms
+    LaunchedEffect(saved) {
+        if (saved) {
+            editing = false
+            chat.consumeRoomSaved(roomId)
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -121,8 +128,11 @@ fun RoomInfoPage(roomId: String, chat: ChatViewModel, actions: ChatActions, side
                         room = room,
                         busy = room.id in uiState.busy,
                         onSave = { name, description ->
-                            chat.saveRoom(room, name, description)
-                            editing = false
+                            if (name.trim() == room.name && description.trim() == room.description) {
+                                editing = false
+                            } else {
+                                chat.saveRoom(room, name, description)
+                            }
                         },
                         onCancel = { editing = false },
                     )
@@ -151,7 +161,7 @@ fun RoomInfoPage(roomId: String, chat: ChatViewModel, actions: ChatActions, side
                 item(key = "failed", contentType = "failed") {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                         Text(stringResource(R.string.chat_room_members_failed), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { chat.loadRoom(roomId) }) { Text(stringResource(R.string.feed_retry)) }
+                        TextButton(onClick = { chat.loadRoom(roomId, owned) }) { Text(stringResource(R.string.feed_retry)) }
                     }
                 }
             } else {
@@ -229,9 +239,12 @@ private fun RoomEditor(room: ChatRoom, busy: Boolean, onSave: (String, String) -
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.chat_room_cancel)) }
-            Button(onClick = { onSave(name.text.toString(), description.text.toString()) }, enabled = valid && !busy) {
-                Text(stringResource(R.string.chat_room_save))
-            }
+            BusyButton(
+                label = stringResource(R.string.chat_room_save),
+                busy = busy,
+                enabled = valid,
+                onClick = { onSave(name.text.toString(), description.text.toString()) },
+            )
         }
     }
 }

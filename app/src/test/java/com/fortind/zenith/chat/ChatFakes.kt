@@ -46,6 +46,11 @@ fun chatMessage(
 fun chatRoom(id: String, owner: String = BOB, muted: Boolean = false, at: Long = 0L) =
     ChatRoom(id, at, owner, chatUser(owner), "Room $id", "", muted)
 
+class HeldSearch(val query: String) {
+    val reached = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+}
+
 class FakeChatApi : ChatApi {
     @Volatile var people: List<ChatMessage> = emptyList()
     @Volatile var roomHistory: List<ChatMessage> = emptyList()
@@ -60,6 +65,10 @@ class FakeChatApi : ChatApi {
     @Volatile var inviteFailures: Set<String> = emptySet()
     @Volatile var unpackable: String? = null
     @Volatile var holdSend: CompletableDeferred<Unit>? = null
+    @Volatile var holdCreate: CompletableDeferred<Unit>? = null
+    @Volatile var updateFailure: IOException? = null
+    @Volatile var pending: List<ChatInvitation> = emptyList()
+    @Volatile var holdSearch: HeldSearch? = null
     val olderCalls = CopyOnWriteArrayList<Pair<String?, Int>>()
     val newerCalls = CopyOnWriteArrayList<String>()
     val sent = CopyOnWriteArrayList<Pair<String?, String?>>()
@@ -111,6 +120,10 @@ class FakeChatApi : ChatApi {
 
     override suspend fun search(token: String, query: String, within: ConversationKey?, limit: Int): List<ChatMessage> {
         calls += "search:${within?.encode()}:$limit"
+        holdSearch?.takeIf { it.query == query }?.let {
+            it.reached.complete(Unit)
+            it.release.await()
+        }
         val found = timeline
             .filter { query in it.text.orEmpty() && (within == null || it.conversation(ME) == within) }
             .sortedByDescending { it.createdAtMillis }
@@ -126,11 +139,15 @@ class FakeChatApi : ChatApi {
 
     override suspend fun joinedRooms(token: String): List<ChatRoom> = joined
 
-    override suspend fun createRoom(token: String, name: String, description: String): ChatRoom =
-        chatRoom("new", owner = ME).copy(name = name, description = description)
+    override suspend fun createRoom(token: String, name: String, description: String): ChatRoom {
+        holdCreate?.await()
+        return chatRoom("new", owner = ME).copy(name = name, description = description)
+    }
 
-    override suspend fun updateRoom(token: String, roomId: String, name: String, description: String): ChatRoom =
-        chatRoom(roomId, owner = ME).copy(name = name, description = description)
+    override suspend fun updateRoom(token: String, roomId: String, name: String, description: String): ChatRoom {
+        updateFailure?.let { throw it }
+        return chatRoom(roomId, owner = ME).copy(name = name, description = description)
+    }
 
     override suspend fun deleteRoom(token: String, roomId: String) {
         calls += "deleteRoom:$roomId"
@@ -161,7 +178,7 @@ class FakeChatApi : ChatApi {
 
     override suspend fun invitations(token: String): List<ChatInvitation> = waiting
 
-    override suspend fun sentInvitations(token: String, roomId: String): List<ChatInvitation> = emptyList()
+    override suspend fun sentInvitations(token: String, roomId: String): List<ChatInvitation> = pending
 }
 
 class FakeChatStream : ChatStream {

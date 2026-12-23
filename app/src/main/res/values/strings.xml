@@ -1430,7 +1430,7 @@
     <string name="chat_preview_video">Video</string>
     <string name="chat_preview_audio">Audio</string>
     <string name="chat_preview_file">File</string>
-    <string name="chat_preview_no_messages">No messages yet.. why dont you be the first?</string>
+    <string name="chat_preview_no_messages">No messages yet… why don\'t you be the first?</string>
     <string name="chat_unread">Unread</string>
     <string name="chat_muted">Muted</string>
     <string name="chat_row_menu">Chat options</string>
@@ -1463,6 +1463,7 @@
     <string name="chat_send_refused">They\'re not accepting messages from you.</string>
     <string name="chat_send_no_user">This account is gone.</string>
     <string name="chat_send_no_room">This room is gone.</string>
+    <string name="chat_file_unavailable">This file is no longer available</string>
     <string name="chat_send_file_gone">The file is gone from your drive.</string>
     <string name="chat_send_permission">Login again to send messages.</string>
     <string name="chat_send_too_long">It\'s too long.</string>

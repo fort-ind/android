@@ -10,7 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -119,7 +125,19 @@ fun NoteFile.previewRes(): Int = when (kind) {
 }
 
 fun ChatMessage.summary(resources: Resources): String =
-    previewText() ?: file?.let { resources.getString(it.previewRes()) }.orEmpty()
+    previewText() ?: resources.getString(file?.previewRes() ?: R.string.chat_file_unavailable)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun BusyButton(label: String, busy: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(onClick = onClick, enabled = enabled && !busy, shapes = ButtonDefaults.shapes(), modifier = modifier) {
+        if (busy) {
+            LoadingIndicator(modifier = Modifier.size(24.dp).semantics { contentDescription = label }, color = LocalContentColor.current)
+        } else {
+            Text(label)
+        }
+    }
+}
 
 fun ChatConversation.preview(resources: Resources, myUserId: String?): String {
     val message = last ?: return resources.getString(R.string.chat_preview_no_messages)

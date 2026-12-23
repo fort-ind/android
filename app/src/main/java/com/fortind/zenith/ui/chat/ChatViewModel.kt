@@ -28,6 +28,7 @@ import com.fortind.zenith.net.isRateLimited
 import com.fortind.zenith.timeline.NoteUser
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -70,6 +72,7 @@ data class ChatUiState(
     val busy: Set<String> = emptySet(),
     val invitees: List<NoteUser> = emptyList(),
     val roomCreation: RoomCreationState = RoomCreationState.Idle,
+    val savedRooms: Set<String> = emptySet(),
 )
 
 enum class RoomCreationState { Idle, Creating, Created, Failed }
@@ -113,10 +116,15 @@ class ChatViewModel(
     val peopleText = TextFieldState()
 
     private val conversations = LinkedHashMap<ConversationKey, ConversationModel>()
+    private val roomLoads = HashMap<String, Job>()
+    private val searchAttempts = MutableStateFlow(0)
 
     init {
         viewModelScope.launch { services.inbox.changes.collect(::onChange) }
-        viewModelScope.launch { snapshotFlow { searchText.text.trim().toString() }.distinctUntilChanged().collectLatest(::searchMessages) }
+        viewModelScope.launch {
+            val queries = snapshotFlow { searchText.text.trim().toString() }.distinctUntilChanged()
+            combine(queries, searchAttempts) { query, _ -> query }.collectLatest(::searchMessages)
+        }
         viewModelScope.launch { snapshotFlow { peopleText.text.trim().toString() }.distinctUntilChanged().collectLatest(::searchPeople) }
     }
 
@@ -137,22 +145,24 @@ class ChatViewModel(
 
     fun logIn() = services.session.leaveGuest()
 
-    fun retrySearch() {
-        val query = searchText.text.trim().toString()
-        viewModelScope.launch { searchMessages(query) }
-    }
+    fun retrySearch() = searchAttempts.update { it + 1 }
 
     fun createRoom(name: String, description: String, invitees: List<NoteUser>) = busy(CREATE_ROOM) {
         _uiState.update { it.copy(roomCreation = RoomCreationState.Creating) }
         try {
             val created = services.inbox.createRoom(name.trim(), description.trim(), invitees)
-            _uiState.update { it.copy(roomCreation = RoomCreationState.Created) }
+            settleRoomCreation(RoomCreationState.Created)
             _events.trySend(ChatEvent.RoomCreated(created.room, created.notInvited))
         } catch (e: IOException) {
-            _uiState.update { it.copy(roomCreation = RoomCreationState.Failed) }
+            settleRoomCreation(RoomCreationState.Failed)
             throw e
         }
     }
+
+    private fun settleRoomCreation(outcome: RoomCreationState) =
+        _uiState.update { if (it.roomCreation == RoomCreationState.Creating) it.copy(roomCreation = outcome) else it }
+
+    fun discardRoomDraft() = _uiState.update { it.copy(invitees = emptyList(), roomCreation = RoomCreationState.Idle) }
 
     fun addInvitee(user: NoteUser) {
         _uiState.update { state ->
@@ -174,8 +184,11 @@ class ChatViewModel(
 
     fun saveRoom(room: ChatRoom, name: String, description: String) = busy(room.id) {
         services.inbox.updateRoom(room.id, name.trim(), description.trim())
+        _uiState.update { it.copy(savedRooms = it.savedRooms + room.id) }
         _events.trySend(ChatEvent.RoomSaved)
     }
+
+    fun consumeRoomSaved(roomId: String) = _uiState.update { it.copy(savedRooms = it.savedRooms - roomId) }
 
     fun setMuted(room: ChatRoom, muted: Boolean) = busy(room.id) { services.inbox.muteRoom(room, muted) }
 
@@ -200,17 +213,17 @@ class ChatViewModel(
             return@busy
         }
         _events.trySend(ChatEvent.Invited(user))
-        loadRoom(roomId)
+        loadRoom(roomId, owned = true)
     }
 
-    fun loadRoom(roomId: String) {
-        viewModelScope.launch {
+    fun loadRoom(roomId: String, owned: Boolean) {
+        roomLoads.remove(roomId)?.cancel()
+        roomLoads[roomId] = viewModelScope.launch {
             val token = services.session.token() ?: return@launch
             updateRoomDetail(roomId) { it.copy(loading = true, failed = false) }
             try {
                 val members = readMembers(token, roomId)
-                val isOwner = inbox.value.room(roomId)?.ownerId == inbox.value.myUserId
-                val invited = if (isOwner) services.api.sentInvitations(token, roomId) else emptyList()
+                val invited = if (owned) services.api.sentInvitations(token, roomId) else emptyList()
                 val joined = members.mapTo(HashSet()) { it.user.id }
                 updateRoomDetail(roomId) {
                     RoomDetailState(members, invited.filter { invitation -> invitation.user?.id !in joined }, loaded = true)
@@ -233,6 +246,8 @@ class ChatViewModel(
             is ChatChange.RoomGone -> _events.trySend(ChatEvent.RoomLeft(change.roomId))
             ChatChange.SignedOut -> {
                 conversations.clear()
+                roomLoads.values.forEach { it.cancel() }
+                roomLoads.clear()
                 _uiState.value = ChatUiState()
             }
             is ChatChange.Incoming, is ChatChange.Deleted, is ChatChange.RoomChanged -> Unit
