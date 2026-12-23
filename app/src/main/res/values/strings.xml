@@ -1430,7 +1430,7 @@
     <string name="chat_preview_video">Video</string>
     <string name="chat_preview_audio">Audio</string>
     <string name="chat_preview_file">File</string>
-    <string name="chat_preview_no_messages">No messages yet</string>
+    <string name="chat_preview_no_messages">No messages yet.. why dont you be the first?</string>
     <string name="chat_unread">Unread</string>
     <string name="chat_muted">Muted</string>
     <string name="chat_row_menu">Chat options</string>
@@ -1511,7 +1511,7 @@
     <string name="chat_emoji_title">Add an emoji</string>
     <string name="chat_block_read_only">You can read chats, but your account can\'t send messages right now.</string>
     <string name="chat_block_permission">Login again to send messages.</string>
-    <string name="chat_block_cannot_chat">This account can\'t use chat.</string>
+    <string name="chat_block_cannot_chat">This account can\'t use chat. :(</string>
     <string name="chat_block_blocked">This account has blocked you.</string>
     <string name="chat_block_you_blocked">You\'ve blocked this account. Unblock it to chat.</string>
     <string name="chat_block_suspended">This account is suspended.</string>
